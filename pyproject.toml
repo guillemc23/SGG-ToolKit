@@ -1,51 +1,27 @@
 [project]
-name = "sgg-toolkit"
+name = "eosgg"
 version = "0.1.0"
-description = "SGG-ToolKit environment managed with uv"
-requires-python = ">=3.10,<3.11"
+description = "Scene graph generation for Earth Observation imagery in plain PyTorch"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
 dependencies = [
-    "torch==2.0.1",
-    "torchvision==0.15.2",
-    "numpy==1.23.5",
-    "scipy",
-    "h5py",
-    "ipython",
-    "ipdb",
-    "ninja",
-    "yacs",
-    "cython",
-    "matplotlib",
-    "tqdm",
-    "opencv-python",
-    "overrides",
-    "shapely",
-    "pandas",
-    "scikit-learn",
-    "pycocotools",
-    "e2cnn",
-    "terminaltables",
-    "six",
-    "addict",
-    "yapf",
-    "pyyaml",
-    "openmim",
-    "setuptools<70",
-    "wheel",
-    "packaging",
-    "torch-geometric==2.3.1",
-    "mmcv-full==1.6.0",
-    "mmdet==2.26.0",
-    "mmrotate",
-    "apex",
-    "torch-scatter==2.1.2",
-    "torch-sparse==0.6.18",
-    "ipykernel>=7.3.0",
+    "h5py>=3.16.0",
+    "numpy>=2.5.5",
+    "pyyaml>=6.0.5",
+    "torch>=2.16.0",
+    "torchvision>=0.29.2",
+    "tqdm>=4.70.2",
 ]
 
-[tool.uv]
-package = false
-no-build-isolation-package = ["mmcv-full", "mmrotate", "apex", "torch-scatter", "torch-sparse"]
+[build-system]
+requires = ["uv_build>=0.8,<0.14"]
+build-backend = "uv_build"
 
-[tool.uv.sources]
-mmrotate = { path = "mmrote_RS", editable = true }
-apex = { path = "apex" }
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
