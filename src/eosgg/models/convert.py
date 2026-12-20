@@ -22,6 +22,7 @@ __all__ = [
     "HODNET_BRANCHES",
     "convert_fpn",
     "convert_oriented_rcnn",
+    "convert_relation_head",
     "convert_roi_head",
     "convert_rpcm_predictor",
     "convert_rpn_head",
@@ -231,6 +232,57 @@ def convert_rpcm_predictor(state: Mapping[str, torch.Tensor]) -> dict[str, torch
         State dict for :class:`eosgg.models.relation.rpcm.RPCMPredictor`.
     """
     return {k: v for k, v in state.items() if not k.startswith(RPCM_UNUSED)}
+
+
+# Legacy relation-head entries the oriented PredCls / SGCls path never reads: the horizontal-box
+# feature extractors and the horizontal-box PPG.
+_RELATION_UNUSED = (
+    "box_feature_extractor.",
+    "union_feature_extractor.feature_extractor.",
+    "CF_HBB.",
+    "PPG_HBB.",
+)
+
+
+def convert_relation_head(
+    state: Mapping[str, torch.Tensor], allowed_pairs: torch.Tensor
+) -> dict[str, torch.Tensor]:
+    """Convert a legacy ``ROIRelationHead`` (RPCM, oriented boxes) state dict for ``RelationHead``.
+
+    The published RPCM checkpoints store the PPG autoencoders under ``CF.`` (the legacy code
+    loads the same weights from ``best_model_OBB.pth`` into ``PPG.``); either prefix is read.
+
+    Args:
+        state: Legacy relation head state dict, keys without the ``roi_heads.relation.``
+            prefix.
+        allowed_pairs: ``(C + 1, C + 1)`` allowed class pairs of the semantic filter (the
+            legacy ``SF_list.json`` is not part of the checkpoint).
+
+    Returns:
+        State dict for :class:`eosgg.models.relation.head.RelationHead`.
+
+    Raises:
+        KeyError: If a key belongs to no known component, or the PPG weights are missing.
+    """
+    out: dict[str, torch.Tensor] = {}
+    ppg_prefix = "PPG." if any(k.startswith("PPG.") for k in state) else "CF."
+    for key, value in state.items():
+        if key.startswith(_RELATION_UNUSED) or (
+            key.startswith(("PPG.", "CF.")) and not key.startswith(ppg_prefix)
+        ):
+            continue
+        if key.startswith("union_feature_extractor.rect_conv."):
+            out["rect_conv." + key[len("union_feature_extractor.rect_conv.") :]] = value
+        elif key.startswith(ppg_prefix):
+            out["ppg." + key[len(ppg_prefix) :]] = value
+        elif not key.startswith("predictor."):
+            raise KeyError(f"unexpected relation head key: {key}")
+    if not any(k.startswith("ppg.") for k in out):
+        raise KeyError("no PPG weights ('PPG.' or 'CF.') in the relation head state dict")
+    predictor = convert_rpcm_predictor(strip_prefix(state, "predictor."))
+    out.update({f"predictor.{k}": v for k, v in predictor.items()})
+    out["semantic_filter.allowed"] = allowed_pairs.bool()
+    return out
 
 
 # Format tag of the checkpoints written by save_hodnet.

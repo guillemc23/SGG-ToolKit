@@ -13,6 +13,8 @@ import pytest
 import torch
 
 if TYPE_CHECKING:
+    from eosgg.models.detectors.roi_head import OrientedRoIHead
+    from eosgg.models.relation.head import RelationHead
     from eosgg.models.relation.rpcm import RPCMConfig
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "relation_parity_v1.pt"
@@ -79,3 +81,36 @@ def predictor_state(mode: str) -> dict[str, torch.Tensor]:
 
     state = {k: v.float() if v.is_floating_point() else v for k, v in record(mode, "state").items()}
     return strip_prefix(state, "predictor.")
+
+
+def roi_head() -> "OrientedRoIHead":
+    """The fixture's tiny mmrotate RoI head (the legacy ``OBj``), converted."""
+    from eosgg.models.convert import convert_roi_head
+    from eosgg.models.detectors.roi_head import OrientedRoIHead
+
+    head = OrientedRoIHead(in_channels=16, num_classes=48, fc_channels=32, finest_scale=16)
+    head.load_state_dict(convert_roi_head({k: v.float() for k, v in load()["roi_head"].items()}))
+    return head.eval()
+
+
+def features() -> list[torch.Tensor]:
+    """The five fixture pyramid levels ``(1, 16, H / s, W / s)``."""
+    return [f.float() for f in load()["features"]]
+
+
+def relation_head(mode: str) -> "RelationHead":
+    """The legacy tiny relation head of a mode, converted."""
+    from eosgg.models.convert import convert_relation_head
+    from eosgg.models.relation.head import RelationHead, RelationHeadConfig
+
+    allowed = load()["sf_allowed"]
+    config = RelationHeadConfig(
+        task=mode,  # type: ignore[arg-type]
+        rpcm=rpcm_config(mode),
+        roi_channels=16,
+        max_pairs=int(load()["meta/max_pairs"]),
+    )
+    head = RelationHead(config, allowed)
+    state = {k: v.float() if v.is_floating_point() else v for k, v in record(mode, "state").items()}
+    head.load_state_dict(convert_relation_head(state, allowed))
+    return head.eval()
