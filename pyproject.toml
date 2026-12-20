@@ -84,6 +84,10 @@ warn_return_any = true
 warn_unused_ignores = true
 no_implicit_optional = true
 strict_equality = true
+# Name test modules by their path (tests.data.conftest), so files with the same name in
+# different test folders do not clash and tests can import shared helpers.
+explicit_package_bases = true
+mypy_path = ["src", "."]
 
 [[tool.mypy.overrides]]
 # These packages ship no type information (no py.typed); treat them as untyped.
