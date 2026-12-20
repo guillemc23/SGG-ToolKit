@@ -1,17 +1,19 @@
-"""Relation head: from objects on an image to a scored scene graph (PredCls and SGCls).
+"""Relation head: from objects on an image to a scored scene graph (PredCls, SGCls, SGDet).
 
-This is the oriented-box path of the STAR toolkit's ``ROIRelationHead`` at inference with
-ground-truth boxes, as ``RotatedTwoStageDetector_Mul`` runs it:
+This is the oriented-box path of the STAR toolkit's ``ROIRelationHead`` at inference, as
+``RotatedTwoStageDetector_Mul`` runs it:
 
 1. Candidate pairs: every ordered pair of objects, pruned by the semantic filter and PPG
-   (:mod:`eosgg.models.relation.pairs`).
+   (:mod:`eosgg.models.relation.pairs`); the published SGDet model uses neither.
 2. Object features: the detector's RoI head pools each box and embeds it with its shared
    fully connected layers.
 3. Union features: the same RoI head pools the minimum-area rectangle around each pair and
    embeds it after adding a convolutional encoding of the pair's layout masks.
-4. :class:`~eosgg.models.relation.rpcm.RPCMPredictor` predicts object classes (SGCls) and
-   predicates.
-5. Post-processing ranks the pairs by ``P(predicate) * P(subject) * P(object)``.
+4. :class:`~eosgg.models.relation.rpcm.RPCMPredictor` predicts object classes (SGCls,
+   SGDet) and predicates.
+5. Post-processing ranks the pairs by ``P(predicate) * P(subject) * P(object)``; in SGDet the
+   object classes come from a greedy per-class NMS
+   (:func:`~eosgg.models.relation.objects.greedy_class_nms`).
 
 The detector is passed in, not owned: the head only reads its RoI head.
 """
@@ -25,6 +27,7 @@ from torch import nn
 
 from eosgg.models.detectors.roi_head import OrientedRoIHead
 from eosgg.models.relation.geometry import layout_masks, union_boxes
+from eosgg.models.relation.objects import class_scores, greedy_class_nms
 from eosgg.models.relation.pairs import PairProposalGenerator, SemanticPairFilter, candidate_pairs
 from eosgg.models.relation.rpcm import RPCMConfig, RPCMPredictor, Task, onehot_logits
 
@@ -36,34 +39,45 @@ class RelationHeadConfig:
     """Settings of the relation head.
 
     Attributes:
-        task: ``"predcls"`` (object classes given) or ``"sgcls"`` (classes predicted).
+        task: ``"predcls"`` (boxes and classes given), ``"sgcls"`` (boxes given, classes
+            predicted) or ``"sgdet"`` (boxes detected).
         rpcm: Predictor widths.
         roi_channels: Channels of the detector's pyramid levels (the layout encoder's output).
         layout_size: Side of the layout masks (legacy ``4 * pooler_resolution - 1``).
-        max_pairs: PPG pair budget (legacy: 10,000).
+        max_pairs: PPG pair budget (legacy: 10,000); ``None`` keeps every pair.
         semantic_filter: Drop pairs whose class combination never carries a relation.
         union_chunk: Pairs whose union features are computed at once (bounds memory).
+        object_nms: Rotated IoU of the SGDet class NMS (legacy
+            ``TEST.RELATION.LATER_NMS_PREDICTION_THRES``).
     """
 
     task: Task = "predcls"
     rpcm: RPCMConfig = field(default_factory=RPCMConfig)
     roi_channels: int = 256
     layout_size: int = 27
-    max_pairs: int = 10_000
+    max_pairs: int | None = 10_000
     semantic_filter: bool = True
     union_chunk: int = 4096
+    object_nms: float = 0.5
 
     def for_task(self, task: Task) -> "RelationHeadConfig":
         """The configuration of the published checkpoints for a task.
 
+        The legacy test scripts run PredCls and SGCls with the semantic filter and PPG, and
+        the OBB SGDet model with neither (``Sema_F False``, ``filter_method CF_filter``).
+
         Args:
-            task: ``"predcls"`` or ``"sgcls"``.
+            task: ``"predcls"``, ``"sgcls"`` or ``"sgdet"``.
 
         Returns:
-            A copy with ``task`` set and the legacy graph steps (4 for PredCls, 3 for SGCls).
+            A copy with ``task``, the legacy graph steps (4 for PredCls, 3 otherwise) and the
+            pair filtering of that task.
         """
         steps = 4 if task == "predcls" else 3
-        return replace(self, task=task, rpcm=replace(self.rpcm, gcn_steps=steps))
+        config = replace(self, task=task, rpcm=replace(self.rpcm, gcn_steps=steps))
+        if task == "sgdet":
+            return replace(config, semantic_filter=False, max_pairs=None)
+        return replace(config, semantic_filter=True, max_pairs=self.max_pairs or 10_000)
 
 
 @dataclass
@@ -107,21 +121,27 @@ def build_scene_graph(
     object_logits: torch.Tensor,
     predicate_logits: torch.Tensor,
     pairs: torch.Tensor,
+    labels: torch.Tensor | None = None,
 ) -> SceneGraph:
-    """Rank relations by triple score (legacy ``PostProcessor`` with ground-truth boxes).
+    """Rank relations by triple score (legacy ``PostProcessor``).
 
     Args:
         boxes: ``(N, 5)`` le90 object boxes.
         object_logits: ``(N, C + 1)`` object class logits, background first.
         predicate_logits: ``(R, P + 1)`` predicate logits, background first.
         pairs: ``(R, 2)`` int64 ``(subject, object)`` indices.
+        labels: ``(N,)`` int64 object classes already assigned (SGDet); by default each
+            object takes its most probable class other than the background.
 
     Returns:
         The scene graph, relations sorted by decreasing triple score.
     """
-    object_prob = F.softmax(object_logits, dim=-1)
-    object_scores, labels = object_prob[:, 1:].max(dim=1)
-    labels = labels + 1
+    if labels is None:
+        object_scores, labels = F.softmax(object_logits, dim=-1)[:, 1:].max(dim=1)
+        labels = labels + 1
+    else:
+        labels = labels.to(object_logits.device)
+        object_scores = class_scores(object_logits, labels)
     predicate_prob = F.softmax(predicate_logits, dim=-1)
     predicate_best, predicates = predicate_prob[:, 1:].max(dim=1)
     triple = predicate_best * object_scores[pairs[:, 0]] * object_scores[pairs[:, 1]]
@@ -186,7 +206,7 @@ class RelationHead(nn.Module):
         if allowed_pairs is None:
             allowed_pairs = torch.ones(vocab, vocab, dtype=torch.bool)
         self.semantic_filter = SemanticPairFilter(allowed_pairs)
-        self.ppg = PairProposalGenerator(config.rpcm.num_classes, config.max_pairs)
+        self.ppg = PairProposalGenerator(config.rpcm.num_classes, config.max_pairs or 10_000)
         self.predictor = RPCMPredictor(config.rpcm)
 
     def select_pairs(self, boxes: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
@@ -202,6 +222,8 @@ class RelationHead(nn.Module):
         pairs = candidate_pairs(len(boxes), boxes.device)
         if self.config.semantic_filter:
             pairs = self.semantic_filter(pairs, labels)
+        if self.config.max_pairs is None:
+            return pairs
         pruned: torch.Tensor = self.ppg(boxes, labels, pairs)
         return pruned
 
@@ -243,6 +265,8 @@ class RelationHead(nn.Module):
         image_size: tuple[int, int],
         labels: torch.Tensor | None = None,
         filter_labels: torch.Tensor | None = None,
+        logits: torch.Tensor | None = None,
+        nms_boxes: torch.Tensor | None = None,
     ) -> SceneGraph:
         """Predict the scene graph of one image.
 
@@ -252,41 +276,79 @@ class RelationHead(nn.Module):
             boxes: ``(N, 5)`` le90 object boxes in input pixels.
             image_size: ``(width, height)`` of the padded input image.
             labels: ``(N,)`` int64 object classes, from 1; required for PredCls, ignored
-                for SGCls.
+                otherwise.
             filter_labels: ``(N,)`` classes the semantic filter and PPG read. Defaults to
-                ``labels`` (PredCls) or the detector's predicted classes (SGCls). The legacy
+                ``labels`` (PredCls) or the predicted classes (SGCls, SGDet). The legacy
                 SGCls evaluation passes the ground-truth classes here.
+            logits: ``(N, C + 1)`` detector class logits of the detections, background
+                first; required for SGDet (in SGCls they come from ``roi_head``).
+            nms_boxes: ``(N, 5)`` le90 boxes the SGDet class NMS measures overlaps on (the
+                legacy code uses the full-resolution detections); defaults to ``boxes``.
 
         Returns:
             The scene graph; boxes are returned as given.
 
         Raises:
-            ValueError: If ``labels`` is missing in PredCls.
+            ValueError: If ``labels`` is missing in PredCls or ``logits`` in SGDet.
         """
         task = self.config.task
         if task == "predcls" and labels is None:
             raise ValueError("PredCls needs the object labels")
+        if task == "sgdet" and logits is None:
+            raise ValueError("SGDet needs the detector class logits")
         labels = labels if task == "predcls" else None
         roi_features = roi_head.bbox_head.shared(roi_head.extractor(features, _rois(boxes)))
-        logits = None
         if task == "sgcls":
             logits = roi_head.bbox_head.fc_cls(roi_features)
-            predicted = logits[:, 1:].argmax(dim=1) + 1
-            if filter_labels is None:
-                filter_labels = predicted
-        elif filter_labels is None:
-            filter_labels = labels
+        elif task == "predcls":
+            logits = None
+        if filter_labels is None:
+            filter_labels = labels if logits is None else logits[:, 1:].argmax(dim=1) + 1
         assert filter_labels is not None
+        sgdet = task == "sgdet"
+        nms_boxes = boxes if nms_boxes is None else nms_boxes
         pairs = self.select_pairs(boxes, filter_labels)
         if len(pairs) == 0:
             if logits is None:
                 assert labels is not None
                 logits = onehot_logits(labels, self.config.rpcm.num_classes + 1)
-            object_logits = logits
             empty = boxes.new_zeros(0, self.config.rpcm.num_predicates + 1)
-            return build_scene_graph(boxes, object_logits, empty, pairs)
+            return build_scene_graph(
+                boxes, logits, empty, pairs, self._final_classes(logits, nms_boxes)
+            )
         union = self.union_features(features, roi_head, boxes, pairs, image_size)
         object_logits, predicate_logits = self.predictor(
-            roi_features, union, boxes, image_size, pairs, labels=labels, logits=logits
+            roi_features,
+            union,
+            boxes,
+            image_size,
+            pairs,
+            labels=labels,
+            logits=logits,
+            nms_boxes=nms_boxes if sgdet else None,
+            nms_threshold=self.config.object_nms,
         )
-        return build_scene_graph(boxes, object_logits, predicate_logits, pairs)
+        return build_scene_graph(
+            boxes,
+            object_logits,
+            predicate_logits,
+            pairs,
+            self._final_classes(object_logits, nms_boxes),
+        )
+
+    def _final_classes(self, logits: torch.Tensor, nms_boxes: torch.Tensor) -> torch.Tensor | None:
+        """Reported object classes: the SGDet post-processing NMS, else the argmax.
+
+        Args:
+            logits: ``(N, C + 1)`` refined object class logits, background first.
+            nms_boxes: ``(N, 5)`` le90 boxes the NMS measures overlaps on.
+
+        Returns:
+            ``(N,)`` int64 classes in SGDet (legacy ``obj_prediction_nms``), else ``None``
+            (:func:`build_scene_graph` takes the argmax).
+        """
+        if self.config.task != "sgdet":
+            return None
+        return greedy_class_nms(
+            logits, nms_boxes, self.config.object_nms, background=0.0, overwrite=False
+        )
