@@ -106,10 +106,20 @@ def test_coder_decode_matches_mmdet() -> None:
     rpn = DeltaXYWHBBoxCoder()
     roi = DeltaXYWHBBoxCoder(stds=(0.1, 0.1, 0.2, 0.2))
     rois, deltas = data["coder/rois"], data["coder/deltas"]
-    torch.testing.assert_close(rpn.decode(rois, deltas, (300, 400)), data["coder/rpn"])
-    torch.testing.assert_close(rpn.decode(rois, deltas), data["coder/rpn_unclipped"])
+    # float32 exp() rounds differently across CPU vector paths: about 1e-5 relative (seen on
+    # the CI runners), so allow a few ulps of the box size.
+    atol, rtol = 1e-4, 3e-5
     torch.testing.assert_close(
-        roi.decode(rois, data["coder/per_class_deltas"], (300, 400)), data["coder/roi_per_class"]
+        rpn.decode(rois, deltas, (300, 400)), data["coder/rpn"], atol=atol, rtol=rtol
+    )
+    torch.testing.assert_close(
+        rpn.decode(rois, deltas), data["coder/rpn_unclipped"], atol=atol, rtol=rtol
+    )
+    torch.testing.assert_close(
+        roi.decode(rois, data["coder/per_class_deltas"], (300, 400)),
+        data["coder/roi_per_class"],
+        atol=atol,
+        rtol=rtol,
     )
 
 
