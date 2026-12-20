@@ -26,9 +26,9 @@ import torch
 from torch import nn
 
 from eosgg.models.convert import (
+    build_detector,
     convert_oriented_rcnn,
     convert_relation_head,
-    infer_config,
     load_mmdet_checkpoint,
     strip_prefix,
 )
@@ -316,9 +316,7 @@ def load_rpcm_checkpoint(
     checkpoint_classes = list(meta.get("CLASSES", ()))
     if class_names is not None and checkpoint_classes and list(class_names) != checkpoint_classes:
         raise ValueError("class_names must equal the checkpoint classes, in the same order")
-    detector_state = convert_oriented_rcnn(state, "")
-    detector = OrientedRCNN(infer_config(detector_state))
-    detector.load_state_dict(detector_state)
+    detector = _oriented(convert_oriented_rcnn(state, ""))
     relation_state = convert_relation_head(
         strip_prefix(state, "roi_heads.relation."), allowed_pairs
     )
@@ -327,10 +325,26 @@ def load_rpcm_checkpoint(
     relation.load_state_dict(relation_state)
     coarse = None
     if task == "sgdet":
-        coarse_state = convert_oriented_rcnn(state, "_d2")
-        coarse = OrientedRCNN(infer_config(coarse_state))
-        coarse.load_state_dict(coarse_state)
+        coarse = _oriented(convert_oriented_rcnn(state, "_d2"))
     return SceneGraphGenerator(detector, relation, coarse=coarse).eval()
+
+
+def _oriented(state: dict[str, torch.Tensor]) -> OrientedRCNN:
+    """Build an oriented detector branch from its eosgg state dict.
+
+    Args:
+        state: eosgg detector state dict.
+
+    Returns:
+        The detector in eval mode.
+
+    Raises:
+        ValueError: If the state dict is a horizontal-box detector.
+    """
+    detector = build_detector(state)
+    if not isinstance(detector, OrientedRCNN):
+        raise ValueError("scene graphs with horizontal-box detectors are not supported yet")
+    return detector
 
 
 def _relation_config(state: dict[str, torch.Tensor], roi_channels: int) -> RelationHeadConfig:
@@ -415,14 +429,12 @@ def load_sgg(path: Path) -> tuple[SceneGraphGenerator, list[str], list[str]]:
         raise ValueError(f"{path} is not an eosgg scene graph checkpoint ({EOSGG_SGG_FORMAT})")
     stored = dict(checkpoint["relation_config"])
     config = RelationHeadConfig(**{**stored, "rpcm": RPCMConfig(**stored["rpcm"])})
-    detector = OrientedRCNN(infer_config(checkpoint["detector"]))
-    detector.load_state_dict(checkpoint["detector"])
+    detector = _oriented(checkpoint["detector"])
     relation = RelationHead(config, checkpoint["relation"]["semantic_filter.allowed"])
     relation.load_state_dict(checkpoint["relation"])
     coarse = None
     if "coarse" in checkpoint:
-        coarse = OrientedRCNN(infer_config(checkpoint["coarse"]))
-        coarse.load_state_dict(checkpoint["coarse"])
+        coarse = _oriented(checkpoint["coarse"])
     model = SceneGraphGenerator(
         detector,
         relation,

@@ -1,7 +1,10 @@
-"""HOD-Net inference on large images: an image pyramid over two Oriented R-CNN branches.
+"""HOD-Net inference on large images: an image pyramid over two detector branches.
 
-A port of ``RotatedTwoStageDetector_Mul.simple_test`` from the STAR toolkit
-(``legacy/maskrcnn_benchmark/modeling/detector/two_stage_RS_multi_12.py``):
+A port of ``RotatedTwoStageDetector_Mul.simple_test`` (OBB detector,
+``legacy/maskrcnn_benchmark/modeling/detector/two_stage_RS_multi_12.py``) and
+``TwoStageDetector_RS_HBB.simple_test`` (HBB detector, ``two_stage_RS_HBB.py``) from the STAR
+toolkit. The branches are Oriented R-CNNs or Faster R-CNNs; the two legacy versions differ in
+details that :class:`HODNetConfig` exposes (:data:`HBB_HODNET` selects the HBB ones):
 
 - **Small images** (longest side at most one tile): the image is tiled at full resolution
   (one padded tile) and run through the *full* branch.
@@ -14,8 +17,12 @@ A port of ``RotatedTwoStageDetector_Mul.simple_test`` from the STAR toolkit
   pixels (``(x, y)``, ``(x, y + T)``, ``(x + T, y)``, ``(x + T, y + T)`` for tile side
   ``T``) go through the full branch. The original code only lets *ship* detections
   (class 1) trigger refinement; :attr:`HODNetConfig.refine_classes` keeps that by default.
-- Detections of the tiles of a level are merged with a per-class rotated NMS, and then the
-  levels are merged the same way.
+- Detections of the tiles of a level are merged with a per-class NMS (rotated or
+  horizontal, following the box type), and then the levels are merged the same way.
+- HBB only: levels halve the image size as floats, so each level is downsampled by an exact
+  power of two; tiles run four at a time (one at a time when a side exceeds 10,000 pixels),
+  and the legacy code checks the refinement trigger only on the *last* tile of each batch,
+  appending the refinement tiles after the batch.
 
 Tiles are normalised RGB crops padded at the bottom and right with the legacy padding value
 (about the ImageNet mean colour).
@@ -30,11 +37,12 @@ import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
 from eosgg.data.tiling import sliding_windows
-from eosgg.models.detectors.oriented_rcnn import OrientedRCNN
 from eosgg.models.detectors.roi_head import Detections
+from eosgg.models.detectors.two_stage import TwoStageDetector
+from eosgg.ops.hbb import batched_nms_exact
 from eosgg.ops.rotated import batched_nms_rotated
 
-__all__ = ["HODNet", "HODNetConfig", "merge_detections"]
+__all__ = ["HBB_HODNET", "HODNet", "HODNetConfig", "merge_detections"]
 
 # Normalised value of the legacy tile padding (pixels of about (124.2, 116.0, 103.8)).
 LEGACY_PADDING = (0.0081917211329, -0.004901960784, 0.0055655449953)
@@ -55,6 +63,14 @@ class HODNetConfig:
             code uses ship only (``(1,)``).
         tile_batch_size: Tiles run through a branch at once.
         padding_value: Normalised RGB value of tile padding.
+        exact_scales: Halve the level sizes as floats, so level ``k`` is downsampled by
+            exactly ``2 ** (k + 1)`` (HBB legacy); otherwise integer sizes are halved and the
+            scale is ``W / (W >> (k + 1))`` (OBB legacy).
+        refine_last_tile_only: Only the last tile of each batch can trigger the refinement,
+            whose tiles are added after the batch (HBB legacy quirk); otherwise every tile
+            is checked and refined right after itself.
+        large_image_side: Images with a side above this run one tile per batch (HBB legacy:
+            10,000, which makes every tile a last tile); ``None`` never does.
     """
 
     tile_size: int = 1024
@@ -64,15 +80,27 @@ class HODNetConfig:
     refine_classes: tuple[int, ...] | None = (1,)
     tile_batch_size: int = 2
     padding_value: tuple[float, float, float] = LEGACY_PADDING
+    exact_scales: bool = False
+    refine_last_tile_only: bool = False
+    large_image_side: int | None = None
+
+
+# Settings of the HBB HOD-Net (``TwoStageDetector_RS_HBB.simple_test``).
+HBB_HODNET = HODNetConfig(
+    tile_batch_size=4, exact_scales=True, refine_last_tile_only=True, large_image_side=10000
+)
 
 
 def merge_detections(parts: Sequence[Detections], iou_threshold: float) -> Detections:
-    """Merge detections of overlapping tiles with a per-class rotated NMS.
+    """Merge detections of overlapping tiles with a per-class NMS.
+
+    Oriented boxes use the rotated IoU; horizontal boxes the exact (unshifted) horizontal NMS
+    of :func:`eosgg.ops.hbb.batched_nms_exact`, like the legacy CPU merge.
 
     Args:
         parts: Detections in common image coordinates; at least one.
-        iou_threshold: Rotated IoU above which a detection suppresses lower-scoring ones of
-            the same class.
+        iou_threshold: IoU above which a detection suppresses lower-scoring ones of the same
+            class.
 
     Returns:
         The surviving detections, sorted by decreasing score.
@@ -80,12 +108,12 @@ def merge_detections(parts: Sequence[Detections], iou_threshold: float) -> Detec
     joined = Detections.cat(parts)
     if len(joined) == 0:
         return joined
-    keep = batched_nms_rotated(joined.boxes, joined.scores, joined.labels, iou_threshold)
-    return joined.index(keep)
+    nms = batched_nms_rotated if joined.boxes.shape[1] == 5 else batched_nms_exact
+    return joined.index(nms(joined.boxes, joined.scores, joined.labels, iou_threshold))
 
 
 class HODNet(nn.Module):
-    """Two-branch, multi-scale oriented detector for very large images.
+    """Two-branch, multi-scale detector for very large images.
 
     Args:
         full: Branch for full-resolution and half-resolution tiles (checkpoint branch ``""``).
@@ -94,7 +122,10 @@ class HODNet(nn.Module):
     """
 
     def __init__(
-        self, full: OrientedRCNN, coarse: OrientedRCNN, config: HODNetConfig | None = None
+        self,
+        full: TwoStageDetector,
+        coarse: TwoStageDetector,
+        config: HODNetConfig | None = None,
     ) -> None:
         """Store the branches.
 
@@ -133,23 +164,47 @@ class HODNet(nn.Module):
             normalised = F.pad(normalised, (0, pad_w, 0, pad_h))
         height, width = normalised.shape[-2:]
         if max(height, width) <= cfg.tile_size:
-            tiles = self._detect_level(self.full, normalised, scale=1.0, refine_from=None)
+            tiles = self._detect_level(
+                self.full, normalised, scale=1.0, refine_from=None, batch_size=cfg.tile_batch_size
+            )
             return merge_detections([merge_detections(tiles, cfg.merge_iou)], cfg.merge_iou)
 
-        level_sizes = []
-        h, w, longest = height, width, max(height, width)
-        while longest > cfg.tile_size:
-            h, w, longest = h >> 1, w >> 1, longest >> 1
-            level_sizes.append((h, w))
+        batch_size = cfg.tile_batch_size
+        if cfg.large_image_side is not None and max(height, width) > cfg.large_image_side:
+            batch_size = 1
         levels = []
-        for level, (_, level_width) in enumerate(level_sizes):
-            scale = width / level_width
+        for level, scale in enumerate(self._level_scales(height, width)):
             small = F.interpolate(normalised[None], scale_factor=1 / scale, mode="bilinear")[0]
             branch = self.full if level == 0 else self.coarse
             refine_from = normalised if scale == 2 else None
-            tiles = self._detect_level(branch, small, scale, refine_from)
+            tiles = self._detect_level(branch, small, scale, refine_from, batch_size)
             levels.append(merge_detections(tiles, cfg.merge_iou))
         return merge_detections(levels, cfg.merge_iou)
+
+    def _level_scales(self, height: int, width: int) -> list[float]:
+        """Downsampling factor of every pyramid level of a large image.
+
+        Args:
+            height: Image height.
+            width: Image width.
+
+        Returns:
+            One scale (original size over level size) per level, finest first; levels are
+            added until the longest side fits in a tile.
+        """
+        scales = []
+        longest = max(height, width)
+        if self.config.exact_scales:
+            level_width, size = float(width), float(longest)
+            while size > self.config.tile_size:
+                level_width, size = level_width / 2, size / 2
+                scales.append(width / level_width)
+            return scales
+        level_width_int, size_int = width, longest
+        while size_int > self.config.tile_size:
+            level_width_int, size_int = level_width_int >> 1, size_int >> 1
+            scales.append(width / level_width_int)
+        return scales
 
     def _normalise(self, image: torch.Tensor) -> torch.Tensor:
         """Normalise an image with the full branch's statistics.
@@ -166,10 +221,11 @@ class HODNet(nn.Module):
 
     def _detect_level(
         self,
-        branch: OrientedRCNN,
+        branch: TwoStageDetector,
         level_image: torch.Tensor,
         scale: float,
         refine_from: torch.Tensor | None,
+        batch_size: int,
     ) -> list[Detections]:
         """Detect on every tile of one pyramid level.
 
@@ -179,6 +235,7 @@ class HODNet(nn.Module):
             scale: Original size divided by level size; boxes are scaled by it.
             refine_from: ``(3, H, W)`` normalised original image if triggering tiles must be
                 refined at full resolution, else ``None``.
+            batch_size: Tiles run through the branch at once.
 
         Returns:
             Per tile (and refinement tile), detections in original image pixels.
@@ -187,23 +244,50 @@ class HODNet(nn.Module):
         height, width = level_image.shape[-2:]
         windows = sliding_windows(width, height, cfg.tile_size, cfg.tile_gap, cfg.img_rate_thr)
         results: list[Detections] = []
-        for batch in _chunks(windows.tolist(), cfg.tile_batch_size):
+        for batch in _chunks(windows.tolist(), batch_size):
             starts = [(int(x0), int(y0)) for x0, y0, _, _ in batch]
-            for (x0, y0), det in zip(
-                starts, self._detect_tiles(branch, level_image, starts), strict=True
-            ):
-                det = _scale(_shift(det, x0, y0), scale)
+            dets = [
+                _scale(_shift(det, x0, y0), scale)
+                for (x0, y0), det in zip(
+                    starts, self._detect_tiles(branch, level_image, starts), strict=True
+                )
+            ]
+            if refine_from is None:
+                results.extend(dets)
+                continue
+            if cfg.refine_last_tile_only:
+                results.extend(dets)
+                if self._triggers(dets[-1]):
+                    results.extend(self._refine(refine_from, starts[-1], scale))
+                continue
+            for start, det in zip(starts, dets, strict=True):
                 results.append(det)
-                if refine_from is not None and self._triggers(det):
-                    left, top = int(x0 * scale), int(y0 * scale)
-                    size = cfg.tile_size
-                    corners = [(left, top), (left, top + size), (left + size, top),
-                               (left + size, top + size)]  # fmt: skip
-                    for (sx, sy), sub in zip(
-                        corners, self._detect_tiles(self.full, refine_from, corners), strict=True
-                    ):
-                        results.append(_shift(sub, sx, sy))
+                if self._triggers(det):
+                    results.extend(self._refine(refine_from, start, scale))
         return results
+
+    def _refine(
+        self, image: torch.Tensor, start: tuple[int, int], scale: float
+    ) -> list[Detections]:
+        """Detect at full resolution the four tiles covering a half-resolution tile.
+
+        Args:
+            image: ``(3, H, W)`` normalised original image.
+            start: Top-left ``(x, y)`` of the half-resolution tile, in level pixels.
+            scale: Level scale (2).
+
+        Returns:
+            Detections of the four full-resolution tiles, in original image pixels.
+        """
+        left, top = int(start[0] * scale), int(start[1] * scale)
+        size = self.config.tile_size
+        corners = [(left, top), (left, top + size), (left + size, top), (left + size, top + size)]
+        return [
+            _shift(sub, sx, sy)
+            for (sx, sy), sub in zip(
+                corners, self._detect_tiles(self.full, image, corners), strict=True
+            )
+        ]
 
     def _triggers(self, det: Detections) -> bool:
         """Whether a half-resolution tile's detections call for full-resolution refinement.
@@ -221,7 +305,7 @@ class HODNet(nn.Module):
         return bool(hit.any())
 
     def _detect_tiles(
-        self, branch: OrientedRCNN, image: torch.Tensor, starts: Sequence[tuple[int, int]]
+        self, branch: TwoStageDetector, image: torch.Tensor, starts: Sequence[tuple[int, int]]
     ) -> list[Detections]:
         """Run a branch on tiles cropped from a normalised image.
 
@@ -254,12 +338,21 @@ def _shift(det: Detections, dx: int, dy: int) -> Detections:
         dy: Vertical offset in pixels.
 
     Returns:
-        Detections with ``cx += dx`` and ``cy += dy``.
+        Detections with ``cx += dx`` and ``cy += dy`` (oriented boxes) or both corners moved
+        (horizontal boxes, including ``boxes_per_class``).
     """
     boxes = det.boxes.clone()
-    boxes[:, 0] += float(dx)
-    boxes[:, 1] += float(dy)
-    return Detections(boxes, det.scores, det.labels, det.class_logits, det.proposal_index)
+    offset = torch.tensor([float(dx), float(dy)], device=boxes.device, dtype=boxes.dtype)
+    per_class = det.boxes_per_class
+    if boxes.shape[1] == 5:
+        boxes[:, :2] += offset
+    else:
+        boxes += offset.repeat(2)
+        if per_class is not None:
+            per_class = per_class + offset.repeat(2)
+    return Detections(
+        boxes, det.scores, det.labels, det.class_logits, det.proposal_index, per_class
+    )
 
 
 def _scale(det: Detections, scale: float) -> Detections:
@@ -275,9 +368,17 @@ def _scale(det: Detections, scale: float) -> Detections:
     if scale == 1:
         return det
     boxes = det.boxes.clone()
-    boxes[:, :2] *= scale
-    boxes[:, 2:4] *= math.sqrt(scale * scale)
-    return Detections(boxes, det.scores, det.labels, det.class_logits, det.proposal_index)
+    per_class = det.boxes_per_class
+    if boxes.shape[1] == 5:
+        boxes[:, :2] *= scale
+        boxes[:, 2:4] *= math.sqrt(scale * scale)
+    else:
+        boxes *= scale
+        if per_class is not None:
+            per_class = per_class * scale
+    return Detections(
+        boxes, det.scores, det.labels, det.class_logits, det.proposal_index, per_class
+    )
 
 
 def _chunks(items: list[list[int]], size: int) -> Iterator[list[list[int]]]:

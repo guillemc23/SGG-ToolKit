@@ -1,9 +1,12 @@
 """Convert mmdet / mmrotate state dicts into eosgg module state dicts.
 
-The HOD-Net checkpoints of the STAR toolkit were trained with mmdet 2.x and mmrotate 0.3.
-Each function here takes the state dict of one mmdet component (keys without the component
-prefix, e.g. ``stages.0.blocks.0.norm1.weight`` for the backbone) and returns the state dict of
-the matching eosgg module. Tensors are reused, not copied, unless they must be permuted.
+The HOD-Net checkpoints of the STAR toolkit were trained with mmdet 2.x and mmrotate 0.3
+(OBB detector: Oriented R-CNN) or the toolkit's ``lib_mmdet`` fork (HBB detector: Faster
+R-CNN). Both detectors use the same component names, so the same converters serve them; the
+box type is read from the RoI regressor's width (:func:`box_type_of`). Each function here
+takes the state dict of one mmdet component (keys without the component prefix, e.g.
+``stages.0.blocks.0.norm1.weight`` for the backbone) and returns the state dict of the
+matching eosgg module. Tensors are reused, not copied, unless they must be permuted.
 """
 
 import re
@@ -14,12 +17,16 @@ from typing import Any
 import torch
 
 from eosgg.models.backbones.swin import SwinConfig
+from eosgg.models.detectors.faster_rcnn import FasterRCNN, FasterRCNNConfig
 from eosgg.models.detectors.hodnet import HODNet, HODNetConfig
 from eosgg.models.detectors.oriented_rcnn import OrientedRCNN, OrientedRCNNConfig
+from eosgg.models.detectors.two_stage import BoxType, TwoStageDetector
 
 __all__ = [
     "EOSGG_HODNET_FORMAT",
     "HODNET_BRANCHES",
+    "box_type_of",
+    "build_detector",
     "convert_fpn",
     "convert_oriented_rcnn",
     "convert_relation_head",
@@ -161,15 +168,16 @@ def convert_fpn(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
 
 
 def convert_rpn_head(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
-    """Convert an mmrotate ``OrientedRPNHead`` state dict for ``OrientedRPNHead``.
+    """Convert an mmrotate ``OrientedRPNHead`` or mmdet ``RPNHead`` state dict.
 
     The parameter names (``rpn_conv``, ``rpn_cls``, ``rpn_reg``) and layouts are the same.
 
     Args:
-        state: mmrotate RPN head state dict, keys without the ``rpn_head.`` prefix.
+        state: RPN head state dict, keys without the ``rpn_head.`` prefix.
 
     Returns:
-        State dict for :class:`eosgg.models.detectors.rpn.OrientedRPNHead`.
+        State dict for :class:`eosgg.models.detectors.rpn.OrientedRPNHead` or
+        :class:`eosgg.models.detectors.rpn.RPNHead`.
 
     Raises:
         KeyError: If a key is not part of an oriented RPN head state dict.
@@ -183,22 +191,25 @@ def convert_rpn_head(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tenso
 def convert_roi_head(
     state: Mapping[str, torch.Tensor], class_order: Sequence[int] | None = None
 ) -> dict[str, torch.Tensor]:
-    """Convert an mmrotate ``OrientedStandardRoIHead`` state dict for ``OrientedRoIHead``.
+    """Convert an mmrotate ``OrientedStandardRoIHead`` or mmdet ``StandardRoIHead`` state dict.
 
     The box head keeps its names under ``bbox_head.``; the classifier rows are reordered from
     mmdet's ``(class_0, ..., class_{C-1}, background)`` to eosgg's ``(background, class_1,
-    ..., class_C)``.
+    ..., class_C)``. A class-specific regressor (HBB) keeps mmdet's class order: its
+    ``4 C`` outputs have no background block, and :func:`load_hodnet_branch` does not reorder
+    classes of an HBB checkpoint.
 
     Args:
-        state: mmrotate RoI head state dict, keys without the ``roi_head.`` prefix.
+        state: RoI head state dict, keys without the ``roi_head.`` prefix.
         class_order: For each eosgg class ``1 .. C`` in order, the index of the matching
             mmdet class. ``None`` keeps mmdet's order (eosgg class ``i`` = mmdet ``i - 1``).
 
     Returns:
-        State dict for :class:`eosgg.models.detectors.roi_head.OrientedRoIHead`.
+        State dict for :class:`eosgg.models.detectors.roi_head.OrientedRoIHead` or
+        :class:`eosgg.models.detectors.roi_head.StandardRoIHead`.
 
     Raises:
-        KeyError: If a key is not part of a shared-2FC rotated box head state dict.
+        KeyError: If a key is not part of a shared-2FC box head state dict.
         ValueError: If ``class_order`` is not a permutation of the mmdet classes.
     """
     out: dict[str, torch.Tensor] = {}
@@ -298,16 +309,19 @@ def convert_oriented_rcnn(
     branch: str = "",
     class_order: Sequence[int] | None = None,
 ) -> dict[str, torch.Tensor]:
-    """Convert one Oriented R-CNN of an mmrotate checkpoint for ``OrientedRCNN``.
+    """Convert one detector branch of an mmrotate / mmdet checkpoint.
+
+    Works for both HOD-Net detectors (their component names are the same).
 
     Args:
-        state: Full mmrotate detector state dict.
-        branch: Suffix of the component prefixes, ``""`` for a plain Oriented R-CNN or the
-            first HOD-Net branch, ``"_d2"`` for the second HOD-Net branch.
+        state: Full detector state dict.
+        branch: Suffix of the component prefixes, ``""`` for a plain detector or the first
+            HOD-Net branch, ``"_d2"`` for the second HOD-Net branch.
         class_order: See :func:`convert_roi_head`.
 
     Returns:
-        State dict for :class:`eosgg.models.detectors.oriented_rcnn.OrientedRCNN`.
+        State dict for :class:`eosgg.models.detectors.oriented_rcnn.OrientedRCNN` or
+        :class:`eosgg.models.detectors.faster_rcnn.FasterRCNN`.
 
     Raises:
         KeyError: If a component is missing from ``state``.
@@ -349,22 +363,24 @@ def load_hodnet_branch(
     path: Path,
     branch: str = "",
     class_names: Sequence[str] | None = None,
-) -> OrientedRCNN:
+) -> TwoStageDetector:
     """Build one HOD-Net branch and load its weights from a published checkpoint.
 
     Args:
-        path: HOD-Net OBB checkpoint (e.g. ``OBB_swin_L_OBD.pth``).
+        path: HOD-Net checkpoint (``OBB_swin_L_OBD.pth``, ``HBB_swin_L_OBD.pth`` or the
+            detector part of an RPCM SGDet checkpoint).
         branch: ``""`` or ``"_d2"``, see :data:`HODNET_BRANCHES`.
         class_names: eosgg class names ``1 .. C`` in order (e.g. ``Vocabulary.classes[1:]``).
             If given, the classifier is reordered to them by name using the checkpoint's
             ``meta["CLASSES"]``; otherwise the checkpoint order is kept.
 
     Returns:
-        The detector in eval mode.
+        The detector (Oriented R-CNN or Faster R-CNN) in eval mode.
 
     Raises:
-        ValueError: If ``branch`` is unknown, or if ``class_names`` does not match the
-            checkpoint classes.
+        ValueError: If ``branch`` is unknown, if ``class_names`` does not match the
+            checkpoint classes, or if an HBB checkpoint would need its classes reordered
+            (its class-specific regressor is not reordered).
     """
     if branch not in HODNET_BRANCHES:
         raise ValueError(f"branch must be one of {HODNET_BRANCHES}, got {branch!r}")
@@ -376,9 +392,13 @@ def load_hodnet_branch(
             raise ValueError("class_names do not match the checkpoint classes")
         class_order = [checkpoint_classes.index(name) for name in class_names]
     converted = convert_oriented_rcnn(state, branch, class_order)
-    model = OrientedRCNN(infer_config(converted))
-    model.load_state_dict(converted)
-    return model.eval()
+    if (
+        class_order is not None
+        and box_type_of(converted) == "hbb"
+        and class_order != sorted(class_order)
+    ):
+        raise ValueError("reordering the classes of an HBB checkpoint is not supported")
+    return build_detector(converted)
 
 
 def load_hodnet(
@@ -413,11 +433,7 @@ def load_hodnet(
     classes = list(checkpoint["classes"])
     if class_names is not None and list(class_names) != classes:
         raise ValueError("class_names do not match the checkpoint classes")
-    branches = []
-    for name in ("full", "coarse"):
-        model = OrientedRCNN(infer_config(checkpoint[name]))
-        model.load_state_dict(checkpoint[name])
-        branches.append(model)
+    branches = [build_detector(checkpoint[name]) for name in ("full", "coarse")]
     return HODNet(branches[0], branches[1], config).eval()
 
 
@@ -448,15 +464,49 @@ def save_hodnet(model: HODNet, path: Path, class_names: Sequence[str]) -> None:
     )
 
 
-def infer_config(state: Mapping[str, torch.Tensor]) -> OrientedRCNNConfig:
-    """Read the architecture of an Oriented R-CNN from its eosgg state dict.
-
-    The Swin width, depths, heads and window, the FPN and RoI head widths and the number of
-    classes come from tensor shapes; everything else (strides, RoI pooling, inference
-    settings) keeps the HOD-Net defaults of :class:`OrientedRCNNConfig`.
+def box_type_of(state: Mapping[str, torch.Tensor]) -> BoxType:
+    """Box type of a detector from its eosgg state dict.
 
     Args:
-        state: eosgg ``OrientedRCNN`` state dict (e.g. from :func:`convert_oriented_rcnn`).
+        state: eosgg detector state dict.
+
+    Returns:
+        ``"obb"`` if the RoI regressor outputs five oriented deltas, else ``"hbb"``.
+
+    Raises:
+        KeyError: If the state dict has no RoI regressor.
+    """
+    return "obb" if state["roi_head.bbox_head.fc_reg.weight"].shape[0] == 5 else "hbb"
+
+
+def build_detector(state: Mapping[str, torch.Tensor]) -> TwoStageDetector:
+    """Build the detector matching an eosgg state dict and load the weights.
+
+    Args:
+        state: eosgg ``OrientedRCNN`` or ``FasterRCNN`` state dict.
+
+    Returns:
+        The detector in eval mode.
+    """
+    config = infer_config(state)
+    model: TwoStageDetector = (
+        FasterRCNN(config) if isinstance(config, FasterRCNNConfig) else OrientedRCNN(config)
+    )
+    model.load_state_dict(state)
+    return model.eval()
+
+
+def infer_config(state: Mapping[str, torch.Tensor]) -> OrientedRCNNConfig | FasterRCNNConfig:
+    """Read the architecture of a HOD-Net detector from its eosgg state dict.
+
+    The box type, the Swin width, depths, heads and window, the FPN and RoI head widths and
+    the number of classes come from tensor shapes; everything else (strides, RoI pooling,
+    inference settings) keeps the HOD-Net defaults of :class:`OrientedRCNNConfig` or
+    :class:`FasterRCNNConfig`.
+
+    Args:
+        state: eosgg ``OrientedRCNN`` or ``FasterRCNN`` state dict (e.g. from
+            :func:`convert_oriented_rcnn`).
 
     Returns:
         The matching configuration.
@@ -483,7 +533,8 @@ def infer_config(state: Mapping[str, torch.Tensor]) -> OrientedRCNNConfig:
         window_size=(round(table.shape[0] ** 0.5) + 1) // 2,
         patch_size=int(state["backbone.features.0.0.weight"].shape[-1]),
     )
-    return OrientedRCNNConfig(
+    config_type = FasterRCNNConfig if box_type_of(state) == "hbb" else OrientedRCNNConfig
+    return config_type(
         num_classes=int(state["roi_head.bbox_head.fc_cls.weight"].shape[0]) - 1,
         backbone=backbone,
         fpn_channels=int(state["neck.fpn.inner_blocks.0.0.weight"].shape[0]),
