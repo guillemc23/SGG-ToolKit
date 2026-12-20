@@ -23,6 +23,10 @@ uv pip install --python "$VENV" "torch==1.12.1" "torchvision==0.13.1" \
 uv pip install --python "$VENV" "numpy<2" "setuptools<70" opencv-python-headless typer patchelf
 uv pip install --python "$VENV" "mmcv-full==1.6.0" \
     -f https://download.openmmlab.com/mmcv/dist/cpu/torch1.12/index.html
+# Imported by the vendored mmdet / mmrotate packages (legacy/mmdetection_RS, legacy/mmrote_RS),
+# which dump_detector_fixtures.py puts on PYTHONPATH to build the reference detector parts.
+uv pip install --python "$VENV" "scipy==1.15.3" "terminaltables==3.1.10" "six==1.17.0" \
+    "pycocotools==2.0.11" "matplotlib==3.10.9" "e2cnn==0.2.3"
 
 SITE="$VENV/lib/python3.10/site-packages"
 PATCHELF="$VENV/bin/patchelf"
