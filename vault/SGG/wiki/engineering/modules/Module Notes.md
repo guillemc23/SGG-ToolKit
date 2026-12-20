@@ -3,7 +3,7 @@ type: meta
 title: "Module Notes"
 status: developing
 created: 2026-12-20T01:46+01:00
-updated: 2026-12-20T02:11+01:00
+updated: 2026-12-20T03:05+01:00
 tags:
   - engineering
   - modules
@@ -25,3 +25,9 @@ the legacy source it was ported from, and its parity-test status. See [[Project 
 | [[eosgg.ops.rotated]] | 1 | 2026-12-20 02:07 +0100 |
 | [[eosgg.ops.roi_align_rotated]] | 1 | 2026-12-20 02:09 +0100 |
 | [[eosgg.structures.box_list]] | 1 | 2026-12-20 02:11 +0100 |
+| [[eosgg.data.star_annotations]] | 2 | 2026-12-20 02:55 +0100 |
+| [[eosgg.data.tiling]] | 2 | 2026-12-20 02:57 +0100 |
+| [[eosgg.data.star]] | 2 | 2026-12-20 02:58 +0100 |
+| [[eosgg.data.transforms]] | 2 | 2026-12-20 02:59 +0100 |
+| [[eosgg.data.collate]] | 2 | 2026-12-20 03:00 +0100 |
+| [[eosgg.cli]] | 2 | 2026-12-20 03:02 +0100 |

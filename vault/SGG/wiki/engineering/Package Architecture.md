@@ -3,7 +3,7 @@ type: engineering
 title: "Package Architecture"
 status: developing
 created: 2026-12-20T01:46+01:00
-updated: 2026-12-20T02:11+01:00
+updated: 2026-12-20T03:05+01:00
 tags:
   - engineering
   - architecture
@@ -55,10 +55,11 @@ flowchart LR
 | --- | --- |
 | `eosgg.structures` | Phase 1 done: [[eosgg.structures.box_list]] |
 | `eosgg.ops` | Phase 1 done: [[eosgg.ops.obb]], [[eosgg.ops.hbb]], [[eosgg.ops.rotated]], [[eosgg.ops.roi_align_rotated]] |
-| `eosgg.data` | Phase 2 (planned) |
+| `eosgg.data` | Phase 2 implemented (branch `feat/phase-2-data`): [[eosgg.data.star_annotations]], [[eosgg.data.tiling]], [[eosgg.data.star]] (torchgeo `NonGeoDataset`), [[eosgg.data.transforms]], [[eosgg.data.collate]] |
 | `eosgg.models.detectors` | Phase 3 (planned) |
 | `eosgg.models.relation` | Phase 4 (planned) |
-| `eosgg.engine`, `eosgg.evaluation`, `eosgg.cli` | Phase 5 (planned) |
+| `eosgg.cli` | Phase 2: [[eosgg.cli]] (`eosgg data prepare-annotations`, `prepare-tiles`); more commands later |
+| `eosgg.engine`, `eosgg.evaluation` | Phase 5 (planned) |
 
 ## Conventions
 

@@ -3,7 +3,7 @@ type: module
 title: "eosgg.ops.obb"
 status: stable
 created: 2026-12-20T02:11+01:00
-updated: 2026-12-20T02:45+01:00
+updated: 2026-12-20T03:05+01:00
 tags:
   - engineering
   - module
@@ -35,6 +35,18 @@ Conversions for oriented boxes in the le90 convention
 | `poly2obb(polys)` | `(..., 8)` → `(..., 5)` | port of mmrotate `poly2obb_le90`; exact for rectangles |
 | `obb2hbb(boxes)` | `(..., 5)` → `(..., 4)` | enclosing `xyxy` box |
 | `hbb2obb(boxes)` | `(..., 4)` → `(..., 5)` | tall boxes become `angle = -π/2` with sides swapped |
+
+## Addition: `poly2obb_min_area` (2026-12-20 03:05 +0100)
+
+`poly2obb_min_area(polys)`, added in `49cf152` (2026-12-20 02:53 +0100), fits the
+minimum-area rectangle around 4-point polygons in any corner order. It tries the 6 point-pair
+directions and regularises the result to le90. It is a pure-torch replacement for mmrotate's
+`poly2obb_np` (cv2 `minAreaRect`) and is used for STAR annotations
+([[ADR-0007 STAR annotation source and split]]).
+
+- The rectangle area matches cv2 to within 1e-4 on the parity fixture (and 1.5e-4 on 20k real
+  STAR polygons). Orientation differs only when two directions give the same area.
+- Tested: exact on rectangles, independent of corner order, always encloses the polygon.
 
 ## Legacy source
 

@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T02:45+01:00
+updated: 2026-12-20T03:09+01:00
 tags:
   - meta
   - hot-cache
@@ -15,9 +15,9 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-20 02:45 +0100: [[Phase 1 Structures and ops]] is complete and verified against MMCV 1.6.0
-([[Legacy Environment and MMCV Parity]]) and on GPU (124 tests). A PR into `gui-dev` is open
-for review.
+2026-12-20 03:09 +0100: [[Phase 2 Data]] is implemented on `feat/phase-2-data`, stacked on Phase 1
+(PR #1). STAR is available as torchgeo `NonGeoDataset`s (`STAR`, `STARTiles`), built from the VG
+JSONs with the official split ([[ADR-0007 STAR annotation source and split]]). 190 tests pass.
 
 ## Key Recent Facts
 
@@ -32,6 +32,9 @@ for review.
 
 ## Recent Changes
 
+- 2026-12-20 03:09 +0100: Phase 2 done. Key finding: only 83.3% of val relations fit in a 1024 px tile, so Phase
+  4 needs a whole-image relation path. The legacy val split leaks 11 test images; eosgg uses the
+  folder split.
 - 2026-12-20 02:45 +0100: MMCV parity tests and CUDA tests; [[Reference oriented-det]] lessons; Python 3.13 with
   torch 2.16 + cu132 ([[ADR-0003 Python 3.12 modern stack]] updated).
 - 2026-12-20 02:11 +0100: Phase 1 done: [[eosgg.ops.rotated]] (shapely-verified IoU, NMS),
@@ -49,9 +52,10 @@ for review.
 
 ## Active Threads
 
-- Next: the user reviews and merges the Phase 1 PR into `gui-dev`. Phase 2 (STAR dataset as
-  a **torchgeo-compatible** dataset, transforms, large-image patching, scene-graph structure)
-  starts on a branch stacked on Phase 1. A copy of the dataset is at `/mnt/d/star`.
+- Next: the user reviews PR #1 (Phase 1 → `gui-dev`) and the Phase 2 PR (→ Phase 1
+  branch). Then Phase 3: the oriented detector (Swin-L + Oriented R-CNN, weight converter for
+  `/mnt/d/star/weights/OBB_swin_L_OBD.pth`), using the lessons in [[Reference oriented-det]].
+- Dataset: `/mnt/d/star`; cache via `eosgg data prepare-annotations`.
 - [[STAR Source Discrepancies]]: the project page's RPCM margins, the toolkit method
   count, and HOD-Net HBB 53.7 vs 53.2.
 - Possible next step: check the method count against the predictor code in the repo.
