@@ -92,6 +92,18 @@ def prepare_tiles(
     img_rate_thr: Annotated[
         float, typer.Option(min=0.0, max=1.0, help="Minimum part of a tile inside the image.")
     ] = 0.6,
+    skip_empty: Annotated[
+        bool,
+        typer.Option(
+            help="Only write tiles that contain objects (use the same flag in STARTiles)."
+        ),
+    ] = False,
+    workers: Annotated[
+        int, typer.Option(min=1, help="Parallel processes (each holds one decoded image).")
+    ] = 1,
+    compress_level: Annotated[
+        int, typer.Option(min=0, max=9, help="PNG compression level (1 is ~4x faster than 6).")
+    ] = 1,
     overwrite: Annotated[bool, typer.Option(help="Rewrite existing tiles.")] = False,
 ) -> None:
     """Write tile images.
@@ -104,6 +116,9 @@ def prepare_tiles(
         size: Tile side.
         gap: Tile overlap.
         img_rate_thr: Minimum fraction of a tile inside the image.
+        skip_empty: Only write tiles with objects.
+        workers: Number of processes.
+        compress_level: PNG compression level.
         overwrite: Rewrite existing tiles.
 
     Raises:
@@ -122,6 +137,7 @@ def prepare_tiles(
             size=size,
             gap=gap,
             img_rate_thr=img_rate_thr,
+            skip_empty=skip_empty,
             tile_dir=tile_dir,
         )
 
@@ -136,7 +152,13 @@ def prepare_tiles(
             if done % 50 == 0 or done == total:
                 typer.echo(f"{name}: {done}/{total} images")
 
-        written = export_tiles(dataset, overwrite=overwrite, progress=report)
+        written = export_tiles(
+            dataset,
+            overwrite=overwrite,
+            progress=report,
+            workers=workers,
+            compress_level=compress_level,
+        )
         typer.echo(f"{name}: {len(dataset)} tiles, {written} written to {tile_dir / name}")
 
 

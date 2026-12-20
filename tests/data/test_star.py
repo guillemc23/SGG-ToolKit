@@ -149,6 +149,24 @@ def test_export_tiles(mini_star: MiniStar, cache: Path, tmp_path: Path) -> None:
         assert torch.equal(ds[i]["image"], cropped[i]["image"])
 
 
+def test_export_tiles_parallel_and_skip_empty(
+    mini_star: MiniStar, cache: Path, tmp_path: Path
+) -> None:
+    ds = STARTiles(
+        mini_star.dataset_root,
+        cache,
+        split="train",
+        size=16,
+        gap=0,
+        skip_empty=True,
+        tile_dir=tmp_path,
+    )
+    assert export_tiles(ds, workers=2, compress_level=0) == len(ds)
+    assert len(list((tmp_path / "train").glob("*.png"))) == len(ds)
+    with pytest.raises(ValueError, match="workers"):
+        export_tiles(ds, workers=0)
+
+
 def test_export_tiles_needs_tile_dir(mini_star: MiniStar, cache: Path) -> None:
     ds = STARTiles(mini_star.dataset_root, cache, split="train", size=32, gap=8)
     with pytest.raises(ValueError, match="tile_dir"):

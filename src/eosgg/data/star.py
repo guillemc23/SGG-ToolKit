@@ -29,6 +29,7 @@ Oriented boxes are the minimum-area rectangles of the annotated polygons (ADR-00
 """
 
 from collections.abc import Callable, Iterator
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -381,44 +382,88 @@ class STARTiles(_StarBase):
         return self._finish(sample)
 
 
+def _export_image(
+    source: Path, jobs: list[tuple[tuple[int, int, int, int], Path]], compress_level: int
+) -> int:
+    """Crop and save the tiles of one source image (runs in a worker process).
+
+    Args:
+        source: Source image file.
+        jobs: ``(window, output path)`` pairs.
+        compress_level: PNG compression level, 0 (none) to 9.
+
+    Returns:
+        The number of tiles written.
+    """
+    with _no_pixel_limit(), Image.open(source) as image:
+        rgb = image.convert("RGB")
+        for window, path in jobs:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            rgb.crop(window).save(path, compress_level=compress_level)
+    return len(jobs)
+
+
 def export_tiles(
     dataset: STARTiles,
     overwrite: bool = False,
     progress: Callable[[int, int], None] | None = None,
+    workers: int = 1,
+    compress_level: int = 1,
 ) -> int:
     """Write the images of every tile of a dataset to its ``tile_dir``.
 
-    Each source image is decoded once and all its windows are cropped from it, so this is the
-    fast way to read tiles later. Tiles past the image border are zero-padded.
+    Each source image is decoded once and all its windows are cropped from it. Tiles past the
+    image border are zero-padded. Only the dataset's tiles are written, so a dataset built with
+    ``skip_empty=True`` exports only tiles with objects.
+
+    Measured on the largest STAR val image (26,176 x 24,832 px, 960 tiles of 1024 px): PNG
+    level 1 takes about 50 ms and 1.1 MB per tile, level 6 about 190 ms and 0.96 MB.
 
     Args:
         dataset: Tile dataset with ``tile_dir`` set.
         overwrite: Rewrite tiles that already exist.
         progress: Optional callback ``(images done, total images)``, called after each image.
+        workers: Number of processes; each holds one decoded source image (up to about 2.6 GB
+            for the largest STAR images).
+        compress_level: PNG compression level, 0 (fastest, largest) to 9.
 
     Returns:
         The number of tile files written.
 
     Raises:
-        ValueError: If the dataset has no ``tile_dir``.
+        ValueError: If the dataset has no ``tile_dir`` or ``workers`` is below 1.
     """
     if dataset.tile_dir is None:
         raise ValueError("the dataset has no tile_dir to export to")
-    by_image: dict[int, list[int]] = {}
+    if workers < 1:
+        raise ValueError(f"workers must be at least 1, got {workers}")
+    by_image: dict[int, list[tuple[tuple[int, int, int, int], Path]]] = {}
     for index, entry in enumerate(dataset.tiles):
-        by_image.setdefault(entry.image, []).append(index)
+        path = dataset.tile_path(index)
+        assert path is not None  # tile_dir is set
+        jobs = by_image.setdefault(entry.image, [])
+        if overwrite or not path.exists():
+            jobs.append((entry.window, path))
+    tasks = [
+        (dataset.root / dataset.images[image].file_name, jobs)
+        for image, jobs in sorted(by_image.items())
+    ]
     written = 0
-    for done, (image_index, tile_indices) in enumerate(sorted(by_image.items()), start=1):
-        targets = [(i, dataset.tile_path(i)) for i in tile_indices]
-        todo = [(i, p) for i, p in targets if p is not None and (overwrite or not p.exists())]
-        if todo:
-            source = dataset.root / dataset.images[image_index].file_name
-            with _no_pixel_limit(), Image.open(source) as image:
-                rgb = image.convert("RGB")
-                for i, path in todo:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    rgb.crop(dataset.tiles[i].window).save(path)
-                    written += 1
-        if progress is not None:
-            progress(done, len(by_image))
+    if workers == 1:
+        for done, (source, jobs) in enumerate(tasks, start=1):
+            written += _export_image(source, jobs, compress_level) if jobs else 0
+            if progress is not None:
+                progress(done, len(tasks))
+        return written
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        futures = [
+            pool.submit(_export_image, source, jobs, compress_level)
+            for source, jobs in tasks
+            if jobs
+        ]
+        skipped = len(tasks) - len(futures)
+        for done, future in enumerate(as_completed(futures), start=skipped + 1):
+            written += future.result()
+            if progress is not None:
+                progress(done, len(tasks))
     return written

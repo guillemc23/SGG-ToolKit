@@ -54,6 +54,28 @@ def test_prepare_annotations_and_tiles(mini_star: MiniStar, tmp_path: Path) -> N
     )
     assert result.exit_code == 0, result.output
     assert "train: 6 tiles, 6 written" in result.output
+    sparse = tmp_path / "sparse"
+    result = runner.invoke(
+        app,
+        [
+            "data",
+            "prepare-tiles",
+            str(mini_star.dataset_root),
+            str(cache),
+            str(sparse),
+            "--split",
+            "train",
+            "--size",
+            "16",
+            "--gap",
+            "0",
+            "--skip-empty",
+            "--workers",
+            "2",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert 0 < len(list((sparse / "train").glob("*.png"))) < 12
     assert len(list((tiles / "train").glob("*.png"))) == 6
 
 
