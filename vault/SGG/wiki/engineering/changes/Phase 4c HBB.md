@@ -3,7 +3,7 @@ type: engineering
 title: "Phase 4c HBB"
 status: developing
 created: 2026-12-20T18:59+01:00
-updated: 2026-12-20T18:59+01:00
+updated: 2026-12-20T19:03+01:00
 tags:
   - engineering
   - changelog
@@ -116,8 +116,12 @@ in [[ADR-0011 Horizontal-box port and legacy quirks]].
 | `b44041e` | 2026-12-20 18:57 +0100 | test: run the hbb sgdet checkpoint dump on a denser image |
 | `def32a2` | 2026-12-20 18:57 +0100 | test: compare horizontal-box rpcm checkpoints with the legacy toolkit |
 | `5d962a1` | 2026-12-20 18:58 +0100 | docs: document horizontal-box checkpoints in the readme |
+| `2f89c74` | 2026-12-20 19:03 +0100 | test: allow cpu-dependent exp rounding in the hbb coder parity test |
 
-The vault commit that records this phase comes after them.
+The vault commit that records this phase comes after them. `2f89c74` came after the first vault commit: CI on PR #7
+(2026-12-20 19:03 +0100) failed `test_coder_decode_matches_mmdet` because one of 1,024 decoded coordinates
+differed by 3e-5 (1.2e-5 relative) on the GitHub runners' CPUs (float32 `exp` vector paths);
+the test now allows 1e-4 absolute and 3e-5 relative.
 
 ## Deviations and findings
 

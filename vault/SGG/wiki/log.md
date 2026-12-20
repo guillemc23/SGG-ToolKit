@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T18:59+01:00
+updated: 2026-12-20T19:03+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,12 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 19:03 +0100] engineering | Phase 4c PR #7 opened; CI tolerance fix
+
+- Opened PR #7 (`feat/phase-4c-hbb` into `feat/phase-4b-sgdet-hbb`, stacked on #6 and #5).
+- CI found a CPU-dependent float32 rounding difference (3e-5) in the HBB box coder parity
+  test; tolerance widened in `2f89c74`, recorded in [[Phase 4c HBB]].
 
 ## [2026-12-20 18:59 +0100] engineering | Phase 4c implemented: horizontal-box checkpoints
 
