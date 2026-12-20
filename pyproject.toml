@@ -13,6 +13,7 @@ dependencies = [
     "torchgeo>=0.10.1",
     "torchvision>=0.29.2",
     "tqdm>=4.70.2",
+    "typer>=0.29.5",
 ]
 
 [tool.uv.sources]
@@ -39,7 +40,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
     "shapely>=2.2.0",
-    "typer>=0.29.5",
 ]
 
 [tool.ruff]
