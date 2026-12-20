@@ -87,9 +87,10 @@ det = model.detect(image)  # image: (3, H, W) RGB, 0-255; det.boxes: (N, 5) le90
 
 ## Scene graph generation
 
-The STAR toolkit's RPCM relation model, with PPG pair pruning, runs from its published
-checkpoints in two settings: **PredCls** (ground-truth boxes and labels) and **SGCls**
-(ground-truth boxes, predicted labels). Predicted-box SGDet comes later.
+The STAR toolkit's RPCM relation model runs from its published oriented-box checkpoints in
+three settings: **PredCls** (ground-truth boxes and labels), **SGCls** (ground-truth boxes,
+predicted labels) and **SGDet** (boxes and labels from the whole HOD-Net detector). PredCls and
+SGCls prune the pairs with PPG; SGDet, as in the toolkit's own script, scores every pair.
 
 ```bash
 # Convert once per task (about 20 s): detector, pair pruning and relation head in one file
@@ -100,9 +101,16 @@ uv run eosgg sgg predict checkpoints/rpcm_predcls.pt /path/to/STAR --image 0701.
     --annotations data/processed/star_sgg.h5 --output outputs/scene_graphs
 ```
 
-`predict` prints the top triplets (for example `crane over dock`). An image takes about 3 s on a
-recent GPU. Image resizing, pair pruning and layout masks reproduce the legacy toolkit
-bit-for-bit, so the predicted predicates match it. From Python:
+`predict` prints the top triplets (for example `crane over dock`). A PredCls or SGCls image takes
+about 3 s on a recent GPU. Image resizing, pair pruning and layout masks reproduce the legacy
+toolkit bit-for-bit, so the predicted predicates match it.
+
+For SGDet, convert `LOBB_RPCM_SGDet.pth` with `--task sgdet` (about 20 s, 3.1 GB: it keeps both
+HOD-Net branches) and call `predict` the same way; no annotations are read for the objects. An
+image with 200 detections (40,000 pairs) takes about 20 s; one with 500 detections (275,000
+pairs) takes about 3 minutes and more GPU memory than a 24 GB card has.
+
+From Python:
 
 ```python
 from pathlib import Path
@@ -112,6 +120,9 @@ from eosgg.models.sgg import load_sgg
 model, classes, predicates = load_sgg(Path("checkpoints/rpcm_predcls.pt"))
 graph = model.cuda()(image, boxes, labels)  # boxes: (N, 5) le90 in image pixels, labels from 1
 graph.pairs, graph.predicates, graph.triple_scores  # (P, 2), (P,), (P,), best triplet first
+
+model, classes, predicates = load_sgg(Path("checkpoints/rpcm_sgdet.pt"))
+graph = model.cuda()(image)  # SGDet: graph.boxes, graph.labels, graph.scores are the detections
 ```
 
 ## Development
@@ -132,7 +143,8 @@ vault under `vault/SGG/`.
 1. Box structures and pure-PyTorch rotated ops (IoU, NMS, RoIAlignRotated)
 2. STAR dataset, transforms and large-image patching
 3. Oriented detector (Swin-L + Oriented R-CNN), with a converter for the published checkpoints
-4. Pair pruning (PPG) and relationship heads (RPCM done for PredCls/SGCls; SGDet, Motifs, ...)
+4. Pair pruning (PPG) and relationship heads (RPCM done for PredCls, SGCls and SGDet on oriented
+   boxes; horizontal boxes, Motifs, ...)
 5. Training engine and SGG evaluation; `legacy/` is then removed
 
 ## Acknowledgements
