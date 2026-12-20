@@ -1,3 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+build/
+dist/
 
+# Environments
+.venv/
+.env
+.env.*
+
+# Tooling caches
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Notebooks / marimo
+.ipynb_checkpoints/
+__marimo__/
+
+# Data, weights and experiment outputs
+data/raw/
+checkpoints/
+outputs/
+*.pth
+*.pt
+*.ckpt
+*.zip
+
+# Upstream build leftovers kept locally
+/apex/
+/cocoapi/
+
+# Assistant / analysis caches
 .codegpt
-graphify-out
+graphify-out/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
