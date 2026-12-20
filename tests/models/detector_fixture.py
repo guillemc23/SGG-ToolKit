@@ -6,6 +6,10 @@ from typing import Any
 
 import torch
 
+from eosgg.models.backbones import SwinBackbone, SwinConfig
+from eosgg.models.convert import convert_fpn, convert_swin
+from eosgg.models.necks import FPN
+
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "detector_parity_v1.pt"
 SAMPLE_STRIDE = 7919
 
@@ -46,3 +50,36 @@ def assert_matches(actual: torch.Tensor, key: str, atol: float, rtol: float = 1e
     expected = data[f"{key}/values"]
     index = (torch.arange(len(expected), dtype=torch.int64) * SAMPLE_STRIDE) % actual.numel()
     torch.testing.assert_close(actual.flatten()[index], expected, atol=atol, rtol=rtol)
+
+
+def tiny_backbone() -> SwinBackbone:
+    """eosgg Swin built like the fixture's mmdet Swin, with its converted weights."""
+    cfg = config("swin")
+    backbone = SwinBackbone(
+        SwinConfig(
+            embed_dim=cfg["embed_dims"],
+            depths=tuple(cfg["depths"]),
+            num_heads=tuple(cfg["num_heads"]),
+            window_size=cfg["window_size"],
+            drop_path_rate=0.0,
+        )
+    )
+    backbone.load_state_dict(convert_swin(state_dict("swin")))
+    return backbone.eval()
+
+
+def tiny_fpn() -> FPN:
+    """eosgg FPN built like the fixture's mmdet FPN, with its converted weights."""
+    cfg = config("fpn")
+    fpn = FPN(cfg["in_channels"], cfg["out_channels"])
+    fpn.load_state_dict(convert_fpn(state_dict("fpn")))
+    return fpn.eval()
+
+
+@cache
+def pyramid() -> list[torch.Tensor]:
+    """eosgg FPN levels for the fixture's main input (checked against mmdet in test_fpn)."""
+    pixels: torch.Tensor = load()["swin/main/pixels"]
+    with torch.no_grad():
+        levels: list[torch.Tensor] = tiny_fpn()(tiny_backbone()(pixels_to_input(pixels)))
+    return levels

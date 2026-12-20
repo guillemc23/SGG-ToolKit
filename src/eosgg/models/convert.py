@@ -11,7 +11,7 @@ from collections.abc import Mapping
 
 import torch
 
-__all__ = ["convert_swin", "relative_position_index", "strip_prefix"]
+__all__ = ["convert_fpn", "convert_swin", "relative_position_index", "strip_prefix"]
 
 _BLOCK = re.compile(r"stages\.(\d+)\.blocks\.(\d+)\.(.+)")
 _DOWNSAMPLE = re.compile(r"stages\.(\d+)\.downsample\.(norm|reduction)\.(weight|bias)")
@@ -109,6 +109,31 @@ def convert_swin(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
             out[f"norms.{match[1]}.{match[2]}"] = value
         else:
             raise KeyError(f"unexpected Swin key: {key}")
+    return out
+
+
+def convert_fpn(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Convert an mmdet ``FPN`` state dict for :class:`eosgg.models.necks.FPN`.
+
+    ``lateral_convs.i.conv`` -> ``fpn.inner_blocks.i.0`` and ``fpn_convs.i.conv`` ->
+    ``fpn.layer_blocks.i.0``.
+
+    Args:
+        state: mmdet neck state dict, keys without the ``neck.`` prefix.
+
+    Returns:
+        State dict for ``FPN``.
+
+    Raises:
+        KeyError: If a key is not part of an mmdet FPN state dict (e.g. extra convolutions).
+    """
+    names = {"lateral_convs": "inner_blocks", "fpn_convs": "layer_blocks"}
+    out: dict[str, torch.Tensor] = {}
+    for key, value in state.items():
+        match = re.fullmatch(r"(lateral_convs|fpn_convs)\.(\d+)\.conv\.(weight|bias)", key)
+        if match is None:
+            raise KeyError(f"unexpected FPN key: {key}")
+        out[f"fpn.{names[match[1]]}.{match[2]}.0.{match[3]}"] = value
     return out
 
 

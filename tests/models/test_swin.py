@@ -10,24 +10,9 @@ from eosgg.models.backbones.swin import window_attention
 from eosgg.models.convert import convert_swin, relative_position_index
 
 
-def _tiny() -> SwinBackbone:
-    cfg = fx.config("swin")
-    backbone = SwinBackbone(
-        SwinConfig(
-            embed_dim=cfg["embed_dims"],
-            depths=tuple(cfg["depths"]),
-            num_heads=tuple(cfg["num_heads"]),
-            window_size=cfg["window_size"],
-            drop_path_rate=0.0,
-        )
-    )
-    backbone.load_state_dict(convert_swin(fx.state_dict("swin")))
-    return backbone.eval()
-
-
 @pytest.mark.parametrize("tag", ["main", "small"])
 def test_matches_mmdet(tag: str) -> None:
-    backbone = _tiny()
+    backbone = fx.tiny_backbone()
     with torch.no_grad():
         outputs = backbone(fx.pixels_to_input(fx.load()[f"swin/{tag}/pixels"]))
     assert len(outputs) == 4
@@ -37,7 +22,7 @@ def test_matches_mmdet(tag: str) -> None:
 
 def test_converter_covers_every_parameter() -> None:
     converted = convert_swin(fx.state_dict("swin"))
-    expected = set(_tiny().state_dict())
+    expected = set(fx.tiny_backbone().state_dict())
     assert set(converted) == expected
 
 
