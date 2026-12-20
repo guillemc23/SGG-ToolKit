@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T02:02+01:00
+updated: 2026-12-20T02:11+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,15 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 02:11 +0100] engineering | Phase 1 implemented: structures and ops
+
+- Operation: `eng-phase-1-done`, on branch `feat/phase-1-structures-ops` (not merged).
+- Added 5 modules, each with a note: [[eosgg.ops.obb]], [[eosgg.ops.hbb]],
+  [[eosgg.ops.rotated]], [[eosgg.ops.roi_align_rotated]] and [[eosgg.structures.box_list]].
+  Added the decision [[ADR-0006 Box coordinate and angle conventions]].
+- 98 tests pass. Rotated IoU matches shapely to within 1e-9, and rotated RoI align matches
+  torchvision at angle 0. Details and commit times are in [[Phase 1 Structures and ops]].
 
 ## [2026-12-20 02:02 +0100] engineering | Phase 1 started: structures and ops
 

@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T02:02+01:00
+updated: 2026-12-20T02:11+01:00
 tags:
   - meta
   - hot-cache
@@ -15,9 +15,8 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-20: Phase 0 of the `eosgg` rewrite ([[Phase 0 Rules and restructure]]). Project
-rules are in force, the package skeleton is installed with uv on Python 3.12, and the upstream
-code is in `legacy/`.
+2026-12-20 02:11 +0100: [[Phase 1 Structures and ops]] implemented on `feat/phase-1-structures-ops`.
+Box structures and pure-PyTorch rotated IoU, NMS and RoI align are in place (98 tests).
 
 ## Key Recent Facts
 
@@ -32,6 +31,9 @@ code is in `legacy/`.
 
 ## Recent Changes
 
+- 2026-12-20 02:11 +0100: Phase 1 done: [[eosgg.ops.rotated]] (shapely-verified IoU, NMS),
+  [[eosgg.ops.roi_align_rotated]] (torchvision-verified), [[eosgg.structures.box_list]], and
+  [[ADR-0006 Box coordinate and angle conventions]].
 - 2026-12-20 02:00 +0100: added the Apache-2.0 LICENSE and two new rules: Typer for CLIs
   ([[ADR-0005 Typer for command-line interfaces]]) and a date and time on every vault entry.
 - 2026-12-20: added the engineering section: [[Project Rules]], [[Package Architecture]],
@@ -44,8 +46,8 @@ code is in `legacy/`.
 
 ## Active Threads
 
-- **In progress (since 2026-12-20 02:02 +0100):** [[Phase 1 Structures and ops]] on branch
-  `feat/phase-1-structures-ops`. Rotated IoU is checked against shapely, and RoI align against torchvision.
+- Next: merge `feat/phase-1-structures-ops` into `gui-dev`, then Phase 2 (STAR dataset,
+  transforms, large-image patching, scene-graph structure for relations).
 - [[STAR Source Discrepancies]]: the project page's RPCM margins, the toolkit method
   count, and HOD-Net HBB 53.7 vs 53.2.
 - Possible next step: check the method count against the predictor code in the repo.
