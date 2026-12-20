@@ -13,20 +13,24 @@ from typing import Any
 
 import torch
 
+from eosgg.models.backbones.swin import SwinConfig
 from eosgg.models.detectors.hodnet import HODNet, HODNetConfig
-from eosgg.models.detectors.oriented_rcnn import OrientedRCNN, hodnet_branch
+from eosgg.models.detectors.oriented_rcnn import OrientedRCNN, OrientedRCNNConfig
 
 __all__ = [
+    "EOSGG_HODNET_FORMAT",
     "HODNET_BRANCHES",
     "convert_fpn",
     "convert_oriented_rcnn",
     "convert_roi_head",
     "convert_rpn_head",
     "convert_swin",
+    "infer_config",
     "load_hodnet",
     "load_hodnet_branch",
     "load_mmdet_checkpoint",
     "relative_position_index",
+    "save_hodnet",
     "strip_prefix",
 ]
 
@@ -209,6 +213,9 @@ def convert_roi_head(
     return out
 
 
+# Format tag of the checkpoints written by save_hodnet.
+EOSGG_HODNET_FORMAT = "eosgg-hodnet-v1"
+
 # Key suffixes of the two HOD-Net branches: "" works on full-resolution tiles, "_d2" on
 # downsampled ones.
 HODNET_BRANCHES = ("", "_d2")
@@ -296,10 +303,10 @@ def load_hodnet_branch(
         if sorted(checkpoint_classes) != sorted(class_names):
             raise ValueError("class_names do not match the checkpoint classes")
         class_order = [checkpoint_classes.index(name) for name in class_names]
-    num_classes = state[f"roi_head{branch}.bbox_head.fc_cls.weight"].shape[0] - 1
-    model = hodnet_branch(num_classes)
-    model.load_state_dict(convert_oriented_rcnn(state, branch, class_order))
-    return model
+    converted = convert_oriented_rcnn(state, branch, class_order)
+    model = OrientedRCNN(infer_config(converted))
+    model.load_state_dict(converted)
+    return model.eval()
 
 
 def load_hodnet(
@@ -307,19 +314,109 @@ def load_hodnet(
     class_names: Sequence[str] | None = None,
     config: HODNetConfig | None = None,
 ) -> HODNet:
-    """Build HOD-Net with both branches loaded from a published checkpoint.
+    """Build HOD-Net with both branches loaded from a checkpoint.
+
+    Reads either a published mmrotate checkpoint (e.g. ``OBB_swin_L_OBD.pth``) or a file
+    written by :func:`save_hodnet`.
 
     Args:
-        path: HOD-Net OBB checkpoint (e.g. ``OBB_swin_L_OBD.pth``).
-        class_names: See :func:`load_hodnet_branch`.
+        path: Checkpoint file.
+        class_names: eosgg class names ``1 .. C`` in order. For an mmrotate checkpoint the
+            classifier is reordered to them (see :func:`load_hodnet_branch`); for an eosgg
+            checkpoint they must equal the stored names.
         config: Tiling and merging settings.
 
     Returns:
         The detector in eval mode.
+
+    Raises:
+        ValueError: If ``class_names`` does not match the checkpoint classes.
     """
-    full = load_hodnet_branch(path, "", class_names)
-    coarse = load_hodnet_branch(path, "_d2", class_names)
-    return HODNet(full, coarse, config).eval()
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    if checkpoint.get("format") != EOSGG_HODNET_FORMAT:
+        del checkpoint
+        full = load_hodnet_branch(path, "", class_names)
+        coarse = load_hodnet_branch(path, "_d2", class_names)
+        return HODNet(full, coarse, config).eval()
+    classes = list(checkpoint["classes"])
+    if class_names is not None and list(class_names) != classes:
+        raise ValueError("class_names do not match the checkpoint classes")
+    branches = []
+    for name in ("full", "coarse"):
+        model = OrientedRCNN(infer_config(checkpoint[name]))
+        model.load_state_dict(checkpoint[name])
+        branches.append(model)
+    return HODNet(branches[0], branches[1], config).eval()
+
+
+def save_hodnet(model: HODNet, path: Path, class_names: Sequence[str]) -> None:
+    """Write both HOD-Net branches as a self-contained eosgg checkpoint.
+
+    Args:
+        model: Detector to save.
+        path: Output file (parent folders are created).
+        class_names: Class names ``1 .. C`` in the model's classifier order.
+
+    Raises:
+        ValueError: If the number of names differs from the model's classes.
+    """
+    if len(class_names) != model.full.roi_head.num_classes:
+        raise ValueError(
+            f"got {len(class_names)} class names for {model.full.roi_head.num_classes} classes"
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "format": EOSGG_HODNET_FORMAT,
+            "classes": list(class_names),
+            "full": model.full.state_dict(),
+            "coarse": model.coarse.state_dict(),
+        },
+        path,
+    )
+
+
+def infer_config(state: Mapping[str, torch.Tensor]) -> OrientedRCNNConfig:
+    """Read the architecture of an Oriented R-CNN from its eosgg state dict.
+
+    The Swin width, depths, heads and window, the FPN and RoI head widths and the number of
+    classes come from tensor shapes; everything else (strides, RoI pooling, inference
+    settings) keeps the HOD-Net defaults of :class:`OrientedRCNNConfig`.
+
+    Args:
+        state: eosgg ``OrientedRCNN`` state dict (e.g. from :func:`convert_oriented_rcnn`).
+
+    Returns:
+        The matching configuration.
+
+    Raises:
+        KeyError: If the state dict lacks a tensor the inference needs.
+    """
+    depths, heads = [], []
+    backbone_keys = set(strip_prefix(state, "backbone."))
+    stage = 0
+    while f"features.{2 * stage + 1}.0.norm1.weight" in backbone_keys:
+        prefix = f"backbone.features.{2 * stage + 1}."
+        blocks = {int(k[len(prefix) :].split(".")[0]) for k in state if k.startswith(prefix)}
+        depths.append(len(blocks))
+        heads.append(int(state[prefix + "0.attn.relative_position_bias_table"].shape[1]))
+        stage += 1
+    if not depths:
+        raise KeyError("no Swin stages in the state dict")
+    table = state["backbone.features.1.0.attn.relative_position_bias_table"]
+    backbone = SwinConfig(
+        embed_dim=int(state["backbone.features.0.0.weight"].shape[0]),
+        depths=tuple(depths),
+        num_heads=tuple(heads),
+        window_size=(round(table.shape[0] ** 0.5) + 1) // 2,
+        patch_size=int(state["backbone.features.0.0.weight"].shape[-1]),
+    )
+    return OrientedRCNNConfig(
+        num_classes=int(state["roi_head.bbox_head.fc_cls.weight"].shape[0]) - 1,
+        backbone=backbone,
+        fpn_channels=int(state["neck.fpn.inner_blocks.0.0.weight"].shape[0]),
+        roi_fc_channels=int(state["roi_head.bbox_head.shared_fcs.0.weight"].shape[0]),
+    )
 
 
 def _unfold_to_cat(channels: int) -> torch.Tensor:

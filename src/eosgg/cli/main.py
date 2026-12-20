@@ -3,10 +3,11 @@
 import typer
 
 from eosgg import __version__
-from eosgg.cli import data
+from eosgg.cli import data, detector
 
 app = typer.Typer(no_args_is_help=True, rich_markup_mode=None, help="eosgg command-line tools.")
 app.add_typer(data.app, name="data")
+app.add_typer(detector.app, name="detector")
 
 
 @app.command(help="Print the eosgg version.")
