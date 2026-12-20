@@ -6,8 +6,10 @@ no trailing period, and the header is at most 72 characters. See CONTRIBUTING.md
 """
 
 import re
-import sys
 from pathlib import Path
+from typing import Annotated
+
+import typer
 
 COMMIT_TYPES: tuple[str, ...] = (
     "feat",
@@ -69,27 +71,36 @@ def validate_header(header: str) -> str | None:
     return None
 
 
-def main(argv: list[str]) -> int:
-    """Run the check on the commit message file given by git.
+app = typer.Typer(add_completion=False, rich_markup_mode=None)
+
+
+@app.command(help="Validate the commit message stored in MESSAGE_FILE.")
+def check(
+    message_file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to the commit message file, as passed by git to commit-msg hooks.",
+        ),
+    ],
+) -> None:
+    """Validate the commit message stored in MESSAGE_FILE.
 
     Args:
-        argv: Command-line arguments without the program name. The first argument
-            is the path to the commit message file.
+        message_file: Path to the commit message file written by git.
 
-    Returns:
-        Process exit code: ``0`` if the message is valid, ``1`` otherwise.
+    Raises:
+        typer.Exit: With code 1 if the message does not follow the convention.
     """
-    if len(argv) != 1:
-        print("usage: check_commit_msg.py <commit-msg-file>", file=sys.stderr)
-        return 1
-    header = extract_header(Path(argv[0]).read_text(encoding="utf-8"))
+    header = extract_header(message_file.read_text(encoding="utf-8"))
     error = validate_header(header)
     if error is not None:
-        print(f"Invalid commit message: {error}\n  > {header}", file=sys.stderr)
-        print("See CONTRIBUTING.md#commits for the format.", file=sys.stderr)
-        return 1
-    return 0
+        typer.echo(f"Invalid commit message: {error}\n  > {header}", err=True)
+        typer.echo("See CONTRIBUTING.md#commits for the format.", err=True)
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    app()
