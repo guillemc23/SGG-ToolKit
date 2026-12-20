@@ -55,9 +55,13 @@ def test_convert_and_predict(tmp_path: Path) -> None:
         str(out),
         "--device",
         "cpu",
+        "--tf32",
     ]
+    before = (torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32)
     result = runner.invoke(app, args)
     assert result.exit_code == 0, result.output
+    # The TF32 switch is process-wide: the command must put it back.
+    assert (torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32) == before
     dets = torch.load(out / "scene.pt", weights_only=True)
     assert dets["boxes"].shape[1] == 5 and dets["class_logits"].shape[1] == 6
     assert dets["classes"] == list(CLASSES)

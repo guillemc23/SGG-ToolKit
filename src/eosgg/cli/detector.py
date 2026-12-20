@@ -79,6 +79,13 @@ def predict(
         "cuda" if torch.cuda.is_available() else "cpu"
     ),
     score_thr: Annotated[float, typer.Option(help="Drop detections scoring below this.")] = 0.0,
+    tf32: Annotated[
+        bool,
+        typer.Option(
+            help="Use TF32 for CUDA convolutions and matmuls: about 1.6x faster, but scores move "
+            "by about 1e-3, so detections near the 0.05 score threshold can differ from legacy."
+        ),
+    ] = False,
 ) -> None:
     """Detect objects and write ``<output>/<image stem>.pt`` files.
 
@@ -89,6 +96,27 @@ def predict(
         checkpoint: Detector checkpoint.
         images: Images to process.
         output: Output folder.
+        device: Torch device.
+        score_thr: Minimum score kept.
+        tf32: Allow TF32 in cuDNN convolutions and CUDA matmuls.
+    """
+    previous = (torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32)
+    torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = tf32
+    try:
+        _predict(checkpoint, images, output, device, score_thr)
+    finally:
+        torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = previous
+
+
+def _predict(
+    checkpoint: Path, images: list[Path], output: Path, device: str, score_thr: float
+) -> None:
+    """Run HOD-Net on each image and write its detections file.
+
+    Args:
+        checkpoint: eosgg or mmrotate HOD-Net checkpoint.
+        images: RGB images to process.
+        output: Folder that receives ``<image stem>.pt`` files.
         device: Torch device.
         score_thr: Minimum score kept.
     """
