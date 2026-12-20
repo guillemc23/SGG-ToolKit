@@ -89,6 +89,11 @@ strict_equality = true
 module = ["torchvision", "torchvision.*", "shapely", "shapely.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# Only imported by scripts/legacy/, which runs in the separate legacy environment.
+module = ["mmcv", "mmcv.*", "cv2"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --import-mode=importlib"
