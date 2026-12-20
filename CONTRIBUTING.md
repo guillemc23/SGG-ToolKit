@@ -118,6 +118,18 @@ uv run pytest
 
 The pre-commit hooks run the same checks.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main` and `gui-dev`:
+
+- **checks**: `uv sync --locked`, then `ruff format --check`, `ruff check`, `mypy` and `pytest`.
+  The runners have no GPU, so the CUDA tests skip. A pull request must be green before merging.
+- **commit messages**: every commit the pull request adds must pass
+  `scripts/check_commit_msg.py`, the same check as the `commit-msg` hook.
+
+`uv sync --locked` fails if `uv.lock` is out of date, so commit the lockfile with every
+dependency change.
+
 ## Commits
 
 Each commit is **atomic**: one logical change per commit.
