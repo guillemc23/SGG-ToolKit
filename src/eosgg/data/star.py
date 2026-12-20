@@ -28,6 +28,7 @@ truncated  (N,) bool        object only partly inside the tile (tiles only)
 Oriented boxes are the minimum-area rectangles of the annotated polygons (ADR-0007).
 """
 
+import multiprocessing
 from collections.abc import Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import contextmanager
@@ -455,7 +456,9 @@ def export_tiles(
             if progress is not None:
                 progress(done, len(tasks))
         return written
-    with ProcessPoolExecutor(max_workers=workers) as pool:
+    # spawn, not fork: forking a process that already runs torch threads can deadlock.
+    context = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
         futures = [
             pool.submit(_export_image, source, jobs, compress_level)
             for source, jobs in tasks
