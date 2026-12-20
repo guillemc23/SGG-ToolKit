@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 @app.command(
     help=(
-        "Convert a published HOD-Net mmrotate checkpoint (both branches) into an eosgg "
+        "Convert a published HOD-Net checkpoint (OBB or HBB, both branches) into an eosgg "
         "checkpoint, with the classifier in the order of the eosgg vocabulary."
     )
 )
@@ -89,8 +89,11 @@ def predict(
 ) -> None:
     """Detect objects and write ``<output>/<image stem>.pt`` files.
 
-    Each file holds ``boxes`` ``(N, 5)`` le90, ``scores`` ``(N,)``, ``labels`` ``(N,)``
+    Each file holds ``boxes`` (``(N, 5)`` le90 for an oriented checkpoint, ``(N, 4)``
+    ``x1, y1, x2, y2`` for a horizontal one), ``scores`` ``(N,)``, ``labels`` ``(N,)``
     (classes from 1), ``class_logits`` ``(N, C + 1)`` and ``classes`` (names, when known).
+    Horizontal checkpoints also write ``boxes_per_class`` ``(N, C + 1, 4)``, each
+    detection's box regressed for every class.
 
     Args:
         checkpoint: Detector checkpoint.
@@ -114,7 +117,8 @@ def _predict(
     """Run HOD-Net on each image and write its detections file.
 
     Args:
-        checkpoint: eosgg or mmrotate HOD-Net checkpoint.
+        checkpoint: eosgg or published HOD-Net checkpoint (oriented or horizontal boxes;
+            the tiling settings follow the box type).
         images: RGB images to process.
         output: Folder that receives ``<image stem>.pt`` files.
         device: Torch device.
@@ -132,15 +136,15 @@ def _predict(
         det = model.detect(pixels.to(device))
         det = det.index(det.scores >= score_thr)
         target = output / f"{path.stem}.pt"
-        torch.save(
-            {
-                "image": path.name,
-                "boxes": det.boxes.cpu(),
-                "scores": det.scores.cpu(),
-                "labels": det.labels.cpu(),
-                "class_logits": det.class_logits.cpu(),
-                "classes": classes,
-            },
-            target,
-        )
+        result: dict[str, object] = {
+            "image": path.name,
+            "boxes": det.boxes.cpu(),
+            "scores": det.scores.cpu(),
+            "labels": det.labels.cpu(),
+            "class_logits": det.class_logits.cpu(),
+            "classes": classes,
+        }
+        if det.boxes_per_class is not None:
+            result["boxes_per_class"] = det.boxes_per_class.cpu()
+        torch.save(result, target)
         typer.echo(f"{path.name}: {len(det)} detections -> {target}")
