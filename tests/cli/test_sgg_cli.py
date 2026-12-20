@@ -182,3 +182,99 @@ def test_sgdet_convert_and_predict(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     graph = torch.load(out / "0001.pt", weights_only=True)
     assert graph["objects"].tolist() == [-1, -1]
     assert torch.equal(graph["boxes"], boxes)
+
+
+def _hbb_checkpoint(path: Path) -> Path:
+    """The RPCM checkpoint with a horizontal-box (Faster R-CNN) HOD-Net and HBB PPG."""
+    checkpoint = torch.load(_rpcm_checkpoint(path), weights_only=True)
+    state = checkpoint["state_dict"]
+    gen = torch.Generator().manual_seed(3)
+    for suffix in ("", "_d2"):
+        # 4 deltas per anchor; a class-specific regressor with 4 outputs per class.
+        state[f"rpn_head{suffix}.rpn_reg.weight"] = torch.randn(12, 16, 1, 1, generator=gen) * 0.01
+        state[f"rpn_head{suffix}.rpn_reg.bias"] = torch.zeros(12)
+        state[f"roi_head{suffix}.bbox_head.fc_reg.weight"] = (
+            torch.randn(20, 32, generator=gen) * 0.01
+        )
+        state[f"roi_head{suffix}.bbox_head.fc_reg.bias"] = torch.zeros(20)
+    for key in [k for k in state if k.startswith("roi_heads.relation.CF.")]:
+        state[key.replace(".CF.", ".CF_HBB.")] = state[key] + 1  # told apart from the OBB PPG
+    torch.save(checkpoint, path)
+    return path
+
+
+def test_hbb_convert_and_predict(tmp_path: Path) -> None:
+    source = _hbb_checkpoint(tmp_path / "hbb.pth")
+    cache = _annotations(tmp_path)
+    converted = tmp_path / "hbb.pt"
+    args = ["sgg", "convert", str(source), str(converted), "--annotations", str(cache),
+            "--task", "sgcls"]  # fmt: skip
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert "hbb boxes" in result.output
+    model, _, _ = load_sgg(converted)
+    assert model.box_type == "hbb" and model.relation.config.rpcm.gcn_steps == 4
+    raw = torch.load(source, weights_only=True)["state_dict"]
+    hbb_ppg = raw["roi_heads.relation.CF_HBB.model1.encoder.0.weight"]
+    encoder = model.relation.ppg.model1.encoder[0]
+    assert isinstance(encoder, torch.nn.Linear)
+    assert torch.equal(encoder.weight, hbb_ppg)
+
+    out = tmp_path / "graphs"
+    args = ["sgg", "predict", str(converted), str(tmp_path), "--annotations", str(cache),
+            "--image", "0001.png", "--output", str(out), "--device", "cpu",
+            "--min-side", "2"]  # fmt: skip
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    graph = torch.load(out / "0001.pt", weights_only=True)
+    assert graph["objects"].tolist() == [0, 1, 2]  # the 1-pixel-wide box is dropped
+    expected = torch.tensor(
+        [[10.0, 10.0, 40.0, 25.0], [50.0, 30.0, 90.0, 50.0], [20.0, 50.0, 35.0, 75.0]]
+    )
+    assert torch.equal(graph["boxes"], expected)  # the enclosing boxes of the polygons
+
+
+def test_hbb_sgdet_predict_matches_ground_truth(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = _hbb_checkpoint(tmp_path / "hbb.pth")
+    cache = _annotations(tmp_path)
+    converted = tmp_path / "hbb_sgdet.pt"
+    args = ["sgg", "convert", str(source), str(converted), "--annotations", str(cache),
+            "--task", "sgdet"]  # fmt: skip
+    assert runner.invoke(app, args).exit_code == 0
+    model, _, _ = load_sgg(converted)
+    assert model.relation.config.max_pairs == 10_000 and not model.relation.config.semantic_filter
+
+    boxes = torch.tensor([[10.0, 10.0, 40.0, 25.0], [52.0, 31.0, 90.0, 52.0]])
+
+    def detect(self: HODNet, image: torch.Tensor, size_divisor: int = 1) -> Detections:
+        logits = torch.zeros(2, len(CLASSES) + 1)
+        logits[0, 1], logits[1, 3] = 4.0, 4.0
+        per_class = boxes[:, None].repeat(1, len(CLASSES) + 1, 1)
+        return Detections(
+            boxes, torch.tensor([0.9, 0.8]), torch.tensor([1, 3]), logits, torch.arange(2),
+            boxes_per_class=per_class,
+        )  # fmt: skip
+
+    monkeypatch.setattr(HODNet, "detect", detect)
+    seen: list[torch.Tensor] = []
+    original = RelationHead.select_pairs
+
+    def select_pairs(self: RelationHead, boxes: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+        seen.append(labels.clone())
+        return original(self, boxes, labels)
+
+    monkeypatch.setattr(RelationHead, "select_pairs", select_pairs)
+    out = tmp_path / "graphs"
+    base = ["sgg", "predict", str(converted), str(tmp_path), "--annotations", str(cache),
+            "--image", "0001.png", "--output", str(out), "--device", "cpu"]  # fmt: skip
+    result = runner.invoke(app, base)
+    assert result.exit_code == 0, result.output
+    assert "2 detections, 2 pairs" in result.output
+    # Ground-truth classes of the matched annotated boxes (objects 0 and 1: classes 1 and 2).
+    assert seen[-1].tolist() == [1, 2]
+    assert runner.invoke(app, [*base, "--no-gt-filter"]).exit_code == 0
+    assert seen[-1].tolist() == [1, 3]  # the predicted classes
+    graph = torch.load(out / "0001.pt", weights_only=True)
+    assert torch.equal(graph["boxes"], boxes)
