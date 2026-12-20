@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T13:58+01:00
+updated: 2026-12-20T14:56+01:00
 tags:
   - meta
   - hot-cache
@@ -15,11 +15,12 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-20 13:58 +0100: [[Phase 3 Detector]] is implemented on `feat/phase-3-detector`
-(inference only). The published HOD-Net weights load into a plain-PyTorch port
-([[ADR-0008 Detector port and checkpoint conversion]]) and reproduce the legacy detections on a
-whole STAR test image (856 = 856, scores within 1.5e-5). 231 tests pass, plus 2 local-only
-real-weight tests.
+2026-12-20 14:56 +0100: [[Phase 4 Relation]] is implemented on `feat/phase-4-relation`
+(OBB PredCls and SGCls). The published RPCM checkpoints load into [[eosgg.models.sgg]] and
+reproduce the legacy predictions on a whole STAR test image (labels 100 %, probabilities within
+7.2e-6), thanks to bit-exact ports of OpenCV's resize and polygon fill
+([[ADR-0009 Relation head port and legacy-exact preprocessing]]). 280 tests pass, plus 4
+local-only real-weight tests. Phase 3 was merged in PR #4.
 
 ## Key Recent Facts
 
@@ -34,6 +35,10 @@ real-weight tests.
 
 ## Recent Changes
 
+- 2026-12-20 14:56 +0100: Phase 4 done for OBB PredCls / SGCls: [[eosgg.ops.raster]],
+  [[eosgg.ops.resize]], [[eosgg.models.relation]], [[eosgg.models.sgg]], `eosgg sgg
+  convert/predict`. The legacy SGCls pair filters read ground-truth labels (kept as the CLI
+  default, `--no-gt-filter` to disable). Next: SGDet (Phase 4b) and evaluation (Phase 5).
 - 2026-12-20 13:58 +0100: Phase 3 done: [[eosgg.models.backbones]], [[eosgg.models.necks]],
   [[eosgg.models.detectors]], [[eosgg.models.convert]], `eosgg detector convert/predict`. Found
   and fixed two rotated-IoU bugs (MMCV shares the near-duplicate one). TF32 is opt-in because it

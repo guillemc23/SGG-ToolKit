@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T13:58+01:00
+updated: 2026-12-20T14:56+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,24 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 14:56 +0100] engineering | Phase 4 implemented: PPG pair pruning and RPCM relation head
+
+- Operation: `eng-phase-4-done`, on branch `feat/phase-4-relation` (started 14:02 from
+  `gui-dev` at `202053a`, after PR #4 was merged).
+- Added [[eosgg.ops.raster]] (bit-exact `cv2.fillPoly`), [[eosgg.ops.resize]] (bit-exact
+  `cv2.resize` bilinear when shrinking), [[eosgg.models.relation]] (geometry, semantic filter,
+  PPG, RPCM, `RelationHead`), [[eosgg.models.sgg]] (whole-image PredCls / SGCls, RPCM
+  checkpoint loading, `eosgg-sgg-v1` files) and `eosgg sgg convert` / `predict` in
+  [[eosgg.cli]]. Extended [[eosgg.ops.obb]], [[eosgg.models.detectors]] and
+  [[eosgg.models.convert]]. Decision: [[ADR-0009 Relation head port and legacy-exact preprocessing]].
+- Parity: pairs, semantic filter, PPG order and layout masks are exact on real data. With the
+  published weights on test image 0701 the predicate and object labels agree 100 % with the
+  legacy toolkit and probabilities within 7.2e-6, in both tasks. About 3 s per image on GPU.
+- Findings: the legacy SGCls filters read ground-truth labels; `SF_list.json` equals the
+  train-split matrix (145 pairs); the PPG weights equal `best_model_OBB.pth`; a
+  `Tensor.bool()` aliasing bug in the semantic filter was fixed (`ceddd6c`).
+- Details: [[Phase 4 Relation]], [[Legacy Environment and MMCV Parity]].
 
 ## [2026-12-20 13:58 +0100] engineering | Phase 3 implemented: HOD-Net detector in plain PyTorch
 

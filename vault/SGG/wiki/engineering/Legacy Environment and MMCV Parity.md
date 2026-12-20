@@ -3,13 +3,16 @@ type: engineering
 title: "Legacy Environment and MMCV Parity"
 status: evergreen
 created: 2026-12-20T02:45+01:00
-updated: 2026-12-20T13:58+01:00
+updated: 2026-12-20T14:55+01:00
 tags:
   - engineering
   - testing
   - parity
   - phase-1
 related:
+  - "[[eosgg.ops.resize]]"
+  - "[[eosgg.ops.raster]]"
+  - "[[Phase 4 Relation]]"
   - "[[Phase 1 Structures and ops]]"
   - "[[Phase 3 Detector]]"
   - "[[ADR-0002 Plain PyTorch without OpenMMLab]]"
@@ -137,6 +140,32 @@ mmdet and mmrotate import: scipy, terminaltables, six, pycocotools, matplotlib a
 Results are in [[Phase 3 Detector]] and [[eosgg.models.detectors]]. The two real-weight tests
 (`tests/models/test_hodnet_checkpoint.py`) need `EOSGG_HODNET_WEIGHTS`, and the pyramid test
 also needs `EOSGG_STAR_ROOT`. They skip in CI.
+
+## Relation fixtures (Phase 4, 2026-12-20 14:29–14:44 +0100)
+
+`scripts/legacy/dump_relation_fixtures.py` (Typer) runs the STAR toolkit's own
+`ROIRelationHead.forward` for oriented boxes, with an mmrotate RoI head as the detector it
+reads features from. Run it with `PYTHONPATH=legacy/mmdetection_RS:legacy/mmrote_RS`.
+`setup_env.sh` now also installs yacs, scikit-learn, shapely, tqdm and h5py (14:29 +0100).
+
+- **Partial import.** `maskrcnn_benchmark` cannot be imported whole (compiled extensions,
+  every SGG model, GloVe files). Its packages are registered without running their
+  `__init__`, the relation-head modules are loaded from their files, and only what the
+  oriented PredCls / SGCls path never touches is stubbed; `RPCM` is rebuilt from its own
+  source in `roi_relation_predictors.py`.
+- **CPU only.** `.cuda()` calls are patched out and the checkpoint is loaded with
+  `map_location="cpu"`.
+
+| Command | Output | Contents |
+| --- | --- | --- |
+| `components` | `tests/fixtures/relation_parity_v1.pt` (0.95 MB, committed) | tiny widths, 60-pair PPG budget, random weights, 16 objects; PredCls and SGCls |
+| `raster` | `tests/fixtures/raster_parity_v1.pt` (0.62 MB, committed) | `cv2.fillPoly` masks of 4,008 polygons, bit-packed |
+| `resize` | `tests/fixtures/resize_parity_v1.pt` (0.18 MB, committed) | `cv2.resize` uint8 bilinear, shrinking and enlarging |
+| `checkpoint` | `data/processed/rpcm_{predcls,sgcls}_parity_v1.pt` (about 45 MB each, git-ignored) | real RPCM weights and HOD-Net branch 0 on whole test image 0701 |
+
+Results are in [[Phase 4 Relation]]. The real-weight tests
+(`tests/models/test_sgg_checkpoint.py`) need `EOSGG_RPCM_WEIGHTS` and `EOSGG_STAR_ROOT` and
+skip in CI.
 
 ## How to regenerate
 
