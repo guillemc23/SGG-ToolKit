@@ -1,0 +1,127 @@
+"""Convert mmdet / mmrotate state dicts into eosgg module state dicts.
+
+The HOD-Net checkpoints of the STAR toolkit were trained with mmdet 2.x and mmrotate 0.3.
+Each function here takes the state dict of one mmdet component (keys without the component
+prefix, e.g. ``stages.0.blocks.0.norm1.weight`` for the backbone) and returns the state dict of
+the matching eosgg module. Tensors are reused, not copied, unless they must be permuted.
+"""
+
+import re
+from collections.abc import Mapping
+
+import torch
+
+__all__ = ["convert_swin", "relative_position_index", "strip_prefix"]
+
+_BLOCK = re.compile(r"stages\.(\d+)\.blocks\.(\d+)\.(.+)")
+_DOWNSAMPLE = re.compile(r"stages\.(\d+)\.downsample\.(norm|reduction)\.(weight|bias)")
+_BLOCK_PARTS = {
+    "norm1.": "norm1.",
+    "norm2.": "norm2.",
+    "attn.w_msa.qkv.": "attn.qkv.",
+    "attn.w_msa.proj.": "attn.proj.",
+    "attn.w_msa.relative_position_bias_table": "attn.relative_position_bias_table",
+    "ffn.layers.0.0.": "mlp.0.",
+    "ffn.layers.1.": "mlp.3.",
+}
+
+
+def strip_prefix(state: Mapping[str, torch.Tensor], prefix: str) -> dict[str, torch.Tensor]:
+    """Select the entries under a prefix and remove it from their keys.
+
+    Args:
+        state: Full state dict, e.g. a detector checkpoint.
+        prefix: Component prefix including the trailing dot, e.g. ``"backbone."``.
+
+    Returns:
+        The selected entries keyed without the prefix.
+    """
+    return {k[len(prefix) :]: v for k, v in state.items() if k.startswith(prefix)}
+
+
+def relative_position_index(window_size: int) -> torch.Tensor:
+    """Index into a Swin relative-position bias table for every pair of window tokens.
+
+    Args:
+        window_size: Window side ``w``.
+
+    Returns:
+        ``(w**4,)`` int64 indices: for tokens ``p`` and ``q`` (row-major in the window),
+        ``(hp - hq + w - 1) * (2w - 1) + (wp - wq + w - 1)``.
+    """
+    coords = torch.stack(
+        torch.meshgrid(torch.arange(window_size), torch.arange(window_size), indexing="ij")
+    ).flatten(1)
+    relative = (coords[:, :, None] - coords[:, None, :]).permute(1, 2, 0) + (window_size - 1)
+    return (relative[..., 0] * (2 * window_size - 1) + relative[..., 1]).flatten()
+
+
+def convert_swin(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Convert an mmdet ``SwinTransformer`` state dict for ``eosgg.models.backbones.SwinBackbone``.
+
+    Key mapping: ``patch_embed.projection`` -> ``features.0.0``, ``patch_embed.norm`` ->
+    ``features.0.2``, ``stages.i.blocks.j.*`` -> ``features.{2i+1}.j.*`` (``attn.w_msa.*`` ->
+    ``attn.*``, ``ffn.layers.0.0`` -> ``mlp.0``, ``ffn.layers.1`` -> ``mlp.3``),
+    ``stages.i.downsample.*`` -> ``features.{2i+2}.*`` and ``norm{i}`` -> ``norms.{i}``.
+
+    mmdet's patch merging concatenates the 2x2 neighbours with ``nn.Unfold`` (channel-major:
+    index ``c * 4 + 2 * row + col``) while torchvision concatenates whole neighbour maps
+    (``x[0::2, 0::2], x[1::2, 0::2], x[0::2, 1::2], x[1::2, 1::2]``: index
+    ``(row + 2 * col) * C + c``), so the merging norm and reduction weights are permuted.
+    ``relative_position_index`` buffers are rebuilt from the window size.
+
+    Args:
+        state: mmdet backbone state dict, keys without the ``backbone.`` prefix.
+
+    Returns:
+        State dict for ``SwinBackbone``.
+
+    Raises:
+        KeyError: If a key is not part of an mmdet Swin state dict.
+    """
+    out: dict[str, torch.Tensor] = {}
+    for key, value in state.items():
+        if key.endswith("relative_position_index"):
+            continue
+        if key.startswith("patch_embed.projection."):
+            out["features.0.0." + key.removeprefix("patch_embed.projection.")] = value
+        elif key.startswith("patch_embed.norm."):
+            out["features.0.2." + key.removeprefix("patch_embed.norm.")] = value
+        elif match := _BLOCK.fullmatch(key):
+            stage, block, rest = int(match[1]), match[2], match[3]
+            target = f"features.{2 * stage + 1}.{block}."
+            for source, renamed in _BLOCK_PARTS.items():
+                if rest.startswith(source):
+                    out[target + renamed + rest.removeprefix(source)] = value
+                    break
+            else:
+                raise KeyError(f"unexpected Swin block key: {key}")
+            if rest == "attn.w_msa.relative_position_bias_table":
+                window = (round(value.shape[0] ** 0.5) + 1) // 2
+                out[target + "attn.relative_position_index"] = relative_position_index(window)
+        elif match := _DOWNSAMPLE.fullmatch(key):
+            stage, part = int(match[1]), match[2]
+            channels = value.shape[-1] // 4
+            out[f"features.{2 * stage + 2}.{part}.{match[3]}"] = value[
+                ..., _unfold_to_cat(channels)
+            ]
+        elif match := re.fullmatch(r"norm(\d+)\.(weight|bias)", key):
+            out[f"norms.{match[1]}.{match[2]}"] = value
+        else:
+            raise KeyError(f"unexpected Swin key: {key}")
+    return out
+
+
+def _unfold_to_cat(channels: int) -> torch.Tensor:
+    """Permutation from mmdet's ``nn.Unfold`` merge order to torchvision's concat order.
+
+    Args:
+        channels: Channels ``C`` of the merged map (the merged vector has ``4C``).
+
+    Returns:
+        ``(4C,)`` int64 index ``perm`` with ``torchvision[..., t] = mmdet[..., perm[t]]``.
+    """
+    t = torch.arange(4 * channels)
+    neighbour, channel = t // channels, t % channels
+    row, col = neighbour % 2, neighbour // 2
+    return channel * 4 + row * 2 + col
