@@ -109,13 +109,17 @@ class HODNet(nn.Module):
         self.config = config or HODNetConfig()
 
     @torch.no_grad()
-    def detect(self, image: torch.Tensor) -> Detections:
+    def detect(self, image: torch.Tensor, size_divisor: int = 1) -> Detections:
         """Detect objects in one image of any size.
 
         Args:
             image: RGB image of shape ``(3, H, W)`` with values in ``[0, 255]``, on any
                 device (it is normalised on its device; tiles are moved to the branches'
                 device).
+            size_divisor: Pad the normalised image with zeros at the bottom and right to a
+                multiple of this, like mmdet's ``Pad`` (the legacy SGDet pipeline uses 32).
+                Padding changes the pyramid sizes, and an even width enables the
+                full-resolution refinement.
 
         Returns:
             Detections in original image pixels, sorted by decreasing score.
@@ -123,6 +127,10 @@ class HODNet(nn.Module):
         """
         cfg = self.config
         normalised = self._normalise(image)
+        if size_divisor > 1:
+            pad_h = -normalised.shape[-2] % size_divisor
+            pad_w = -normalised.shape[-1] % size_divisor
+            normalised = F.pad(normalised, (0, pad_w, 0, pad_h))
         height, width = normalised.shape[-2:]
         if max(height, width) <= cfg.tile_size:
             tiles = self._detect_level(self.full, normalised, scale=1.0, refine_from=None)
