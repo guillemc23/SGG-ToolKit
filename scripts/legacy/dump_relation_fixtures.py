@@ -18,12 +18,14 @@ only what the oriented PredCls / SGCls path never touches is stubbed:
 - GloVe vectors (random: the checkpoint overwrites the embeddings) and ``.cuda()`` calls (this
   environment is CPU only).
 
-Three commands:
+Four commands:
 
 - ``components``: a tiny version (same code, smaller widths substituted into the sources, a
   60-pair PPG budget instead of 10,000) with random weights. Small enough to commit.
 - ``raster``: ``cv2.fillPoly`` layout masks of random rotated boxes, rounded the way the
   relation head rounds them, plus hand-made edge cases (committed).
+- ``resize``: ``cv2.resize`` (``INTER_LINEAR``, uint8) of random images, shrunk and enlarged, as
+  mmcv's ``imrescale`` does in the legacy test pipeline (committed).
 - ``checkpoint``: the real RPCM weights and HOD-Net branch 0 on a whole STAR test image, for
   local tests.
 
@@ -726,6 +728,37 @@ def raster(
     output.parent.mkdir(parents=True, exist_ok=True)
     torch.save(out, output)
     typer.echo(f"wrote {output} ({output.stat().st_size / 1e6:.2f} MB): {len(polys)} polygons")
+
+
+@app.command(help="Dump cv2.resize INTER_LINEAR outputs of random uint8 images (committed).")
+def resize(
+    output: Annotated[Path, typer.Option(help="Fixture file to write.")] = (
+        REPO_ROOT / "tests" / "fixtures" / "resize_parity_v1.pt"
+    ),
+    seed: Annotated[int, typer.Option(help="Random seed.")] = 0,
+) -> None:
+    """Dump random RGB images and their ``cv2.resize`` outputs.
+
+    Args:
+        output: Output file.
+        seed: Random seed.
+    """
+    import cv2
+
+    gen = np.random.default_rng(seed)
+    # (height, width) -> (height, width): shrinking like a STAR image to 1024, odd ratios, and
+    # enlarging (rare on STAR).
+    cases = [((97, 131), (30, 41)), ((170, 161), (51, 49)), ((64, 80), (93, 117))]
+    out: dict[str, Any] = {"meta/fixture_version": FIXTURE_VERSION, "meta/opencv": cv2.__version__}
+    for i, ((h, w), (oh, ow)) in enumerate(cases):
+        image = gen.integers(0, 256, (h, w, 3), dtype=np.uint8)
+        resized = cv2.resize(image, (ow, oh), interpolation=cv2.INTER_LINEAR)
+        out[f"{i}/image"] = torch.from_numpy(image).permute(2, 0, 1).contiguous()
+        out[f"{i}/resized"] = torch.from_numpy(resized).permute(2, 0, 1).contiguous()
+    out["meta/cases"] = len(cases)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(out, output)
+    typer.echo(f"wrote {output} ({output.stat().st_size / 1e6:.2f} MB): {len(cases)} cases")
 
 
 def _read_ground_truth(cache: Path, image_name: str) -> tuple[np.ndarray, np.ndarray, str]:
