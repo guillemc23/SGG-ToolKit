@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T03:09+01:00
+updated: 2026-12-20T03:12+01:00
 tags:
   - meta
   - log
@@ -22,7 +22,7 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent 
   [[eosgg.data.star]] (`STAR`, `STARTiles`: torchgeo `NonGeoDataset`), [[eosgg.data.transforms]],
   [[eosgg.data.collate]], the [[eosgg.cli]] `eosgg data` commands, and `poly2obb_min_area` in
   [[eosgg.ops.obb]].
-- 190 tests pass. On real data: 219,120 objects and 400,848 relations; 70k/33k/24k tiles;
+- 185 tests pass. On real data: 219,120 objects and 400,848 relations; 70k/33k/24k tiles;
   only 83.3% of val relations fit inside a 1024 px tile. Details: [[Phase 2 Data]].
 
 ## [2026-12-20 02:51 +0100] engineering | Phase 2 started: torchgeo-compatible STAR data

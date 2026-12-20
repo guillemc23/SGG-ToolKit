@@ -3,7 +3,7 @@ type: module
 title: "eosgg.cli"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T03:05+01:00
+updated: 2026-12-20T03:12+01:00
 tags:
   - engineering
   - module
@@ -35,5 +35,6 @@ uv run eosgg data prepare-tiles /mnt/d/star/STAR/STAR data/processed/star_sgg.h5
 ```
 
 `prepare-annotations` has `--keep-duplicates` and `--keep-self-relations`. `prepare-tiles` takes
-repeated `--split`, `--size`, `--gap`, `--img-rate-thr` and `--overwrite`. `data/processed/` is
+repeated `--split`, `--size`, `--gap`, `--img-rate-thr`, `--skip-empty`, `--workers`,
+`--compress-level` and `--overwrite`. `data/processed/` is
 git-ignored.

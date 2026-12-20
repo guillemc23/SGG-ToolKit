@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T03:09+01:00
+updated: 2026-12-20T03:12+01:00
 tags:
   - meta
   - hot-cache
@@ -17,7 +17,7 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 2026-12-20 03:09 +0100: [[Phase 2 Data]] is implemented on `feat/phase-2-data`, stacked on Phase 1
 (PR #1). STAR is available as torchgeo `NonGeoDataset`s (`STAR`, `STARTiles`), built from the VG
-JSONs with the official split ([[ADR-0007 STAR annotation source and split]]). 190 tests pass.
+JSONs with the official split ([[ADR-0007 STAR annotation source and split]]). 185 tests pass.
 
 ## Key Recent Facts
 

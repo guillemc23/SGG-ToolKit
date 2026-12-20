@@ -3,7 +3,7 @@ type: module
 title: "eosgg.data.star"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T03:05+01:00
+updated: 2026-12-20T03:12+01:00
 tags:
   - engineering
   - module
@@ -32,7 +32,7 @@ datamodules.
 | --- | --- |
 | `STAR(root, annotations, split="train", transforms=None, load_image=True)` | Whole images. `load_image=False` gives annotations only. |
 | `STARTiles(root, annotations, split, size=1024, gap=200, img_rate_thr=0.6, iof_thr=0.1, skip_empty=False, tile_dir=None, transforms=None)` | Sliding-window tiles, indexed when the dataset is created; reads `tile_dir` files or crops from the source image. |
-| `export_tiles(dataset, overwrite=False, progress=None)` | Writes every tile PNG, decoding each source image once. |
+| `export_tiles(dataset, overwrite=False, progress=None, workers=1, compress_level=1)` | Writes every tile PNG, decoding each source image once; `spawn` worker processes (`c164cb0`, `a1c96e5`). |
 | `load_rgb(path, window=None)` | `(3, H, W)` float32 in `[0, 255]`; zero-pads windows past the border. Lifts Pillow's pixel limit for the single call. |
 | `boxes_sample(boxes, labels, relations)`, `tile_file_name(image_id, window)` | helpers |
 
