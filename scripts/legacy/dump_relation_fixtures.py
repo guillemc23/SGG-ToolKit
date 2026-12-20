@@ -229,7 +229,8 @@ def _setup_legacy(
     Args:
         overrides: Legacy config overrides.
         predictor_subs: Substitutions in the RPCM source (tiny widths).
-        max_pairs: Pair budget substituted for the hard-coded 10,000, or ``None`` to keep it.
+        max_pairs: Pair budget substituted for the hard-coded 10,000 (in the head and both PPG
+            modules), or ``None`` to keep it.
 
     Returns:
         ``(ROIRelationHead class, config)``.
@@ -314,11 +315,14 @@ def _setup_legacy(
     )
 
     if max_pairs is not None:
-        _load_source(
-            f"{REL}.PPG",
-            REL_DIR / "PPG.py",
-            {"torch.topk(loss, 10000,": f"torch.topk(loss, {max_pairs},"},
-        )
+        # PPG_HBB.py also holds a commented-out copy of the line: match the live indentation.
+        budget = "\n        values, indices = torch.topk(loss, {},"
+        for name in ("PPG", "PPG_HBB"):
+            _load_source(
+                f"{REL}.{name}",
+                REL_DIR / f"{name}.py",
+                {budget.format(10000): budget.format(max_pairs)},
+            )
         head_module = _load_source(
             f"{REL}.relation_head",
             REL_DIR / "relation_head.py",
@@ -329,30 +333,36 @@ def _setup_legacy(
     return head_module.ROIRelationHead, cfg
 
 
-def _overrides(mode: str, width: int, steps: int, tiny: dict[str, int] | None) -> list[str]:
+def _overrides(
+    mode: str, width: int, steps: int, tiny: dict[str, int] | None, box: str = "obb"
+) -> list[str]:
     """Legacy command-line overrides for the RPCM test scripts.
 
-    The SGDet script (``LOBB_RPCM_sgdet_train.sh``) turns the semantic filter off and sets
-    ``filter_method CF_filter``, which matches no pruning branch: every pair is kept.
+    Both SGDet scripts turn the semantic filter off. The oriented one
+    (``LOBB_RPCM_sgdet_train.sh``) sets ``filter_method CF_filter``, which matches no pruning
+    branch: every pair is kept. The horizontal one (``LHBB_RPCM_sgdet_train.sh``) keeps the
+    YAML's ``PPG``.
 
     Args:
         mode: ``predcls``, ``sgcls`` or ``sgdet``.
         width: Object feature width (detector FC width).
         steps: GCN update steps (``feat_update_step``).
         tiny: Small widths for the component fixture, or ``None``.
+        box: ``obb`` (``Type Large_RS_OBB``) or ``hbb`` (``Type Large_RS_HBB``).
 
     Returns:
         ``KEY VALUE`` list.
     """
     sgdet = mode == "sgdet"
+    no_pruning = sgdet and box == "obb"
     out = [
         "MODEL.ROI_RELATION_HEAD.USE_GT_BOX", str(not sgdet),
         "MODEL.ROI_RELATION_HEAD.USE_GT_OBJECT_LABEL", str(mode == "predcls"),
         "MODEL.ROI_RELATION_HEAD.PREDICT_USE_BIAS", "False",
         "MODEL.ROI_RELATION_HEAD.PREDICTOR", "RPCM",
         "MODEL.ROI_BOX_HEAD.MLP_HEAD_DIM", str(width),
-        "Type", "Large_RS_OBB",
-        "filter_method", "CF_filter" if sgdet else "PPG",
+        "Type", "Large_RS_HBB" if box == "hbb" else "Large_RS_OBB",
+        "filter_method", "CF_filter" if no_pruning else "PPG",
         "Sema_F", str(not sgdet),
         "feat_update_step", str(steps),
     ]  # fmt: skip
@@ -404,12 +414,13 @@ class Recorder:
         setattr(owner, name, wrapper)
 
 
-def _instrument(head: Any, recorder: Recorder) -> None:  # noqa: ANN401
+def _instrument(head: Any, recorder: Recorder, box: str = "obb") -> None:  # noqa: ANN401
     """Record the relation head's intermediate results.
 
     Args:
         head: Legacy ``ROIRelationHead``.
         recorder: Recorder that receives them.
+        box: ``obb`` or ``hbb``: which PPG and layout-mask code to record.
     """
     feats_module = sys.modules[f"{REL}.roi_relation_feature_extractors"]
 
@@ -480,10 +491,20 @@ def _instrument(head: Any, recorder: Recorder) -> None:  # noqa: ANN401
 
     recorder.wrap(head.samp_processor, "prepare_test_pairs", pairs_all)
     recorder.wrap(head.semafilter, "sx", pairs_sema)
-    recorder.wrap(head.PPG, "calculate_spatialOriented", ppg_features)
-    recorder.wrap(head.PPG, "sx_Oriented", ppg_pairs)
+    def rect_input(module: nn.Module, args: tuple[Any, ...]) -> None:
+        recorder.data["rect_head"] = args[0][:, 0].clone()
+        recorder.data["rect_tail"] = args[0][:, 1].clone()
+
+    if box == "hbb":
+        recorder.wrap(head.PPG_HBB, "calculate_HBB", ppg_features)
+        recorder.wrap(head.PPG_HBB, "sx_HBB", ppg_pairs)
+        # The horizontal masks are built inline in forward: record the layout encoder's input.
+        head.union_feature_extractor.rect_conv.register_forward_pre_hook(rect_input)
+    else:
+        recorder.wrap(head.PPG, "calculate_spatialOriented", ppg_features)
+        recorder.wrap(head.PPG, "sx_Oriented", ppg_pairs)
+        recorder.wrap(head.union_feature_extractor, "encoder_box", rects)
     recorder.wrap(feats_module, "boxlist_union", union)
-    recorder.wrap(head.union_feature_extractor, "encoder_box", rects)
     recorder.wrap(head.predictor.pairwise_feature_extractor, "forward", pairwise)
     recorder.wrap(head.predictor, "refine_obj_labels", refine)
     head.predictor.register_forward_pre_hook(predictor_in)
@@ -501,34 +522,45 @@ def _run(
     mode: str,
     proposal_in: Any = None,  # noqa: ANN401 (legacy BoxList)
     scale: list[float] | None = None,
+    box: str = "obb",
 ) -> dict[str, Any]:
-    """Run the legacy relation head the way ``RotatedTwoStageDetector_Mul.forward`` does.
+    """Run the legacy relation head the way the legacy detector's ``forward`` does.
+
+    That is ``RotatedTwoStageDetector_Mul.forward`` for oriented boxes and
+    ``TwoStageDetector_RS_HBB.forward`` for horizontal ones.
 
     Args:
         head: Legacy ``ROIRelationHead`` (eval mode).
-        roi_head: mmrotate Oriented R-CNN RoI head (the ``OBj`` detector).
+        roi_head: mmrotate Oriented R-CNN or mmdet (``lib_mmdet``) Faster R-CNN RoI head (the
+            ``OBj`` detector).
         features: FPN levels ``(1, C, H_l, W_l)``.
-        boxes: ``(N, 5)`` le90 ground-truth boxes in input pixels.
+        boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal ground-truth boxes in input pixels.
         labels: ``(N,)`` classes from 1.
         image_size: Padded input ``(W, H)``.
         mode: ``predcls``, ``sgcls`` or ``sgdet``.
         proposal_in: SGDet: the legacy proposals ``batch`` built (boxes in input pixels,
             ``predict_logits``, ``boxes_per_cls``, ``pred_labels``, ``pred_scores``).
-        scale: SGDet: ``[w_f, h_f, hw_f]`` from full resolution to input pixels.
+        scale: SGDet: the factors from full resolution to input pixels (``[w_f, h_f, hw_f]``
+            oriented, ``[w_f, h_f]`` horizontal).
+        box: ``obb`` or ``hbb``.
 
     Returns:
         Recorded intermediate results and outputs.
     """
     from maskrcnn_benchmark.structures.bounding_box import BoxList
-    from mmrotate.core.bbox.transforms import rbbox2roi
+
+    if box == "hbb":
+        from mmdet.core import bbox2roi as rbbox2roi
+    else:
+        from mmrotate.core.bbox.transforms import rbbox2roi
 
     recorder = Recorder()
-    _instrument(head, recorder)
-    proposal = BoxList(boxes.clone(), image_size, "xywha")
+    _instrument(head, recorder, box)
+    proposal = BoxList(boxes.clone(), image_size, "xyxy" if box == "hbb" else "xywha")
     proposal.add_field("labels", labels.clone())
     with torch.no_grad():
         if mode == "sgcls":
-            # RotatedTwoStageDetector_Mul.forward, "Sgcls" branch.
+            # The detectors' forward, "Sgcls" branch (the same for both box types).
             cls_score = roi_head._bbox_forward(features, rbbox2roi([boxes]))["cls_score"][:, POS]
             pred_labels = torch.argmax(cls_score[:, 1:], dim=1) + 1
             probs = torch.softmax(cls_score, 1)
@@ -537,7 +569,7 @@ def _run(
             proposal.add_field("pred_scores", probs[torch.arange(len(probs)), pred_labels])
             recorder.data["det_logits"] = cls_score.clone()
         if mode == "sgdet":
-            # RotatedTwoStageDetector_Mul.forward, "Sgdets" branch.
+            # The detectors' forward, "Sgdets" branch.
             proposal = proposal_in
             _, result, _ = head(features, [proposal], [proposal], OBj=roi_head, s_f=[scale])
         else:
