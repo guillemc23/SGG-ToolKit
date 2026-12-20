@@ -92,7 +92,8 @@ class SemanticPairFilter(nn.Module):
         """Store the allowed class pairs.
 
         Args:
-            allowed: ``(C + 1, C + 1)`` boolean matrix indexed ``[subject, object]``.
+            allowed: ``(C + 1, C + 1)`` boolean matrix indexed ``[subject, object]``. It is
+                copied, so later changes to the buffer never reach the caller's tensor.
 
         Raises:
             ValueError: If ``allowed`` is not a square matrix.
@@ -100,7 +101,7 @@ class SemanticPairFilter(nn.Module):
         super().__init__()
         if allowed.dim() != 2 or allowed.shape[0] != allowed.shape[1]:
             raise ValueError(f"allowed must be a square matrix, got {tuple(allowed.shape)}")
-        self.register_buffer("allowed", allowed.bool())
+        self.register_buffer("allowed", allowed.to(torch.bool, copy=True))
 
     def forward(self, pairs: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
         """Filter pairs, keeping their order.

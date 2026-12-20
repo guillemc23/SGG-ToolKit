@@ -92,3 +92,9 @@ def test_ppg_keeps_pairs_under_budget_and_chunks() -> None:
     kept = whole(boxes, labels, pairs)
     assert kept.shape == (50, 2)
     assert torch.equal(chunked(boxes, labels, pairs), kept)
+
+
+def test_semantic_filter_copies_the_allowed_matrix() -> None:
+    allowed = torch.ones(3, 3, dtype=torch.bool)
+    SemanticPairFilter(allowed).allowed.zero_()
+    assert bool(allowed.all())
