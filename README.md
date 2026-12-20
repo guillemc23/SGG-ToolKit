@@ -7,13 +7,14 @@ candidate object pairs and predicts the relationships between them, producing a 
 `<subject, relationship, object>` triplets. It targets the
 [STAR](https://linlin-dev.github.io/project/STAR.html) benchmark first.
 
-> **Status: early restructuring (Phase 0).** The package skeleton, tooling and project rules
-> are in place. Models are being ported from the upstream toolkit in `legacy/` one module at a
-> time, without MMCV, MMDetection, MMRotate, apex or custom CUDA extensions.
+> **Status: data pipeline (Phase 2).** Box structures, pure-PyTorch rotated ops (verified
+> against MMCV) and torchgeo-compatible STAR datasets are in place. Models are being ported from
+> the upstream toolkit in `legacy/` one module at a time, without MMCV, MMDetection, MMRotate,
+> apex or custom CUDA extensions.
 
 ## Installation
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.12+.
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.13+.
 
 ```bash
 git clone <this-repo> && cd SGG-ToolKit
@@ -24,7 +25,32 @@ uv run python -c "import eosgg; print(eosgg.__version__)"
 ## Data
 
 See [DATASET.md](DATASET.md) for downloading STAR. The metrics are described in
-[METRICS.md](METRICS.md).
+[METRICS.md](METRICS.md). Once the image release is extracted and `STAR_SGG_Annotation.zip`
+is downloaded:
+
+```bash
+# 1. Annotation cache (about 10 s): official split, min-area oriented boxes, relations
+uv run eosgg data prepare-annotations /path/to/STAR_SGG_Annotation.zip /path/to/STAR \
+    --output data/processed/star_sgg.h5
+# 2. Optional but recommended: 1024 px tile images for training
+uv run eosgg data prepare-tiles /path/to/STAR data/processed/star_sgg.h5 data/processed/tiles \
+    --split train --skip-empty --workers 8
+```
+
+`/path/to/STAR` is the folder that contains `STAR-object`. The datasets are torchgeo
+`NonGeoDataset`s:
+
+```python
+from pathlib import Path
+from torch.utils.data import DataLoader
+from eosgg.data.collate import collate_sgg
+from eosgg.data.star import STARTiles
+
+ds = STARTiles(Path("/path/to/STAR"), Path("data/processed/star_sgg.h5"), split="train",
+               skip_empty=True, tile_dir=Path("data/processed/tiles"))
+batch = next(iter(DataLoader(ds, batch_size=4, collate_fn=collate_sgg)))
+# batch["image"]: (4, 3, 1024, 1024); batch["bbox_xywha"], batch["label"], batch["relation"]: lists
+```
 
 ## Development
 
