@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-20T02:00+01:00
 tags:
   - meta
   - hot-cache
@@ -32,6 +32,8 @@ code is in `legacy/`.
 
 ## Recent Changes
 
+- 2026-12-20 02:00 +0100: added the Apache-2.0 LICENSE and two new rules: Typer for CLIs
+  ([[ADR-0005 Typer for command-line interfaces]]) and a date and time on every vault entry.
 - 2026-12-20: added the engineering section: [[Project Rules]], [[Package Architecture]],
   four ADRs ([[ADR-0002 Plain PyTorch without OpenMMLab]] is the key one) and the Phase 0
   changelog.

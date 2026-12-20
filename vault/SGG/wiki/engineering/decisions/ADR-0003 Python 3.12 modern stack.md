@@ -2,8 +2,8 @@
 type: decision
 title: "ADR-0003 Python 3.12 modern stack"
 status: accepted
-created: 2026-12-20
-updated: 2026-12-20
+created: 2026-12-20T01:46+01:00
+updated: 2026-12-20T01:46+01:00
 tags:
   - engineering
   - decision

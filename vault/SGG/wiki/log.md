@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-20T02:00+01:00
 tags:
   - meta
   - log
@@ -15,7 +15,17 @@ Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
 
-## [2026-12-20] engineering | Phase 0: rules, tooling and restructure
+## [2026-12-20 02:00 +0100] engineering | License, Typer rule and vault timestamps
+
+- Operation: `eng-phase-0-followups`, on branch `gui-dev`.
+- Added the Apache-2.0 `LICENSE` (`ce62f1d`). Added the rules that every CLI uses Typer
+  ([[ADR-0005 Typer for command-line interfaces]]) and that every vault entry carries a date and
+  time. Ported `scripts/check_commit_msg.py` to Typer (`d9f7f5a`).
+- Backfilled times on earlier entries from git author times: the Phase 0 log entry, the
+  changelog commit table, and the engineering notes' frontmatter.
+- Updated [[Project Rules]], [[Phase 0 Rules and restructure]], the index and the hot cache.
+
+## [2026-12-20 01:46 +0100] engineering | Phase 0: rules, tooling and restructure
 
 - Operation: `eng-phase-0`. Started the `eosgg` package and moved the upstream toolkit to
   `legacy/`. See [[Phase 0 Rules and restructure]].

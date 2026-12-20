@@ -3,7 +3,7 @@ type: meta
 title: Wiki Index
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-20T02:00+01:00
 tags:
   - meta
   - index
@@ -47,6 +47,7 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/decisions/ADR-0002 Plain PyTorch without OpenMMLab|ADR-0002]]: no MMCV/MMRotate/apex; pure-PyTorch ops and detector
   - [[wiki/engineering/decisions/ADR-0003 Python 3.12 modern stack|ADR-0003]]: Python 3.12, current torch and numpy 2
   - [[wiki/engineering/decisions/ADR-0004 Commit convention and tooling|ADR-0004]]: typed commits, ruff, mypy, pre-commit
+  - [[wiki/engineering/decisions/ADR-0005 Typer for command-line interfaces|ADR-0005]]: Typer for every CLI
 - Changelogs
   - [[wiki/engineering/changes/Phase 0 Rules and restructure|Phase 0]]: rules, tooling, restructure (2026-12-20)
 

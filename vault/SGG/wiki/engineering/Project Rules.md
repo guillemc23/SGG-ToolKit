@@ -2,14 +2,15 @@
 type: engineering
 title: "Project Rules"
 status: evergreen
-created: 2026-12-20
-updated: 2026-12-20
+created: 2026-12-20T01:46+01:00
+updated: 2026-12-20T02:00+01:00
 tags:
   - engineering
   - rules
 related:
   - "[[Package Architecture]]"
   - "[[ADR-0004 Commit convention and tooling]]"
+  - "[[ADR-0005 Typer for command-line interfaces]]"
 ---
 
 # Project Rules
@@ -46,6 +47,14 @@ Run this before every commit (the pre-commit hooks run the same checks):
 uv run ruff format && uv run ruff check --fix && uv run mypy && uv run pytest
 ```
 
+## Command-line interfaces
+
+Every CLI uses **Typer** ([[ADR-0005 Typer for command-line interfaces]]). That means an
+explicit `typer.Typer()` app, `Annotated` arguments and options, a short `help=` on
+`@app.command`, a full Google docstring on the function, and `typer.Exit(code=...)` for failures.
+`argparse` and `typer.run` are not used. Package CLIs live in `eosgg.cli` and are exposed through
+`[project.scripts]`.
+
 ## Commits
 
 Commits are atomic: one logical change each. Tests go with the code they cover, and formatting
@@ -73,3 +82,9 @@ Every change set updates this vault in its own `docs:` commit:
 - a phase changelog in `engineering/changes/`
 - a module note in `engineering/modules/` for each ported module
 - an entry at the top of [[log]], plus links in [[index]] and a refresh of [[hot]]
+
+Every entry carries a **date and time**:
+
+- log headers are `## [YYYY-MM-DD HH:MM ±HHMM] <op> | <title>`, from `date '+%Y-%m-%d %H:%M %z'`
+- changelog commit tables have a `Date` column with git author times
+- frontmatter `created` and `updated` use the form `YYYY-MM-DDTHH:MM±HH:MM`

@@ -3,7 +3,7 @@ type: overview
 title: Vault Overview
 status: developing
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-20T02:00+01:00
 tags:
   - overview
 ---

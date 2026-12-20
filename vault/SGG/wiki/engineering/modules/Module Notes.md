@@ -2,8 +2,8 @@
 type: meta
 title: "Module Notes"
 status: developing
-created: 2026-12-20
-updated: 2026-12-20
+created: 2026-12-20T01:46+01:00
+updated: 2026-12-20T01:46+01:00
 tags:
   - engineering
   - modules
