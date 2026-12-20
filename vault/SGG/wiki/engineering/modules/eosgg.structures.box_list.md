@@ -3,7 +3,7 @@ type: module
 title: "eosgg.structures.box_list"
 status: stable
 created: 2026-12-20T02:11+01:00
-updated: 2026-12-20T02:11+01:00
+updated: 2026-12-20T02:45+01:00
 tags:
   - engineering
   - module
@@ -52,3 +52,7 @@ the image are dropped.
 (OBB corners equal the mirrored corners, angles stay in le90), clipping, field alignment under
 indexing, concatenation, IoU dispatch, NMS with and without labels for both kinds, small-box
 removal.
+
+**mmrotate parity (2026-12-20 02:45 +0100)**: `flip("horizontal")`, `flip("vertical")` and the h+v diagonal
+match mmrotate's training flip `RRandomFlip.bbox_flip` (le90) exactly, once the discrete
+`W − x − 1` is shifted to eosgg's continuous `W − x` ([[Legacy Environment and MMCV Parity]]). The diagonal flip keeps θ.

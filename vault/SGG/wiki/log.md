@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T02:11+01:00
+updated: 2026-12-20T02:45+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,18 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 02:45 +0100] engineering | Phase 1: MMCV parity, GPU checks, oriented-det lessons
+
+- Operation: `eng-phase-1-parity`, on branch `feat/phase-1-structures-ops`.
+- Recreated the legacy environment (`.venv-legacy`: Python 3.10, torch 1.12.1, mmcv-full 1.6.0)
+  and dumped a parity fixture. All ops match MMCV / mmrotate: IoU within 1.8e-7, NMS identical,
+  RoI align within 6.1e-6, transforms and flips exact. See [[Legacy Environment and MMCV Parity]].
+- Found that MMCV's `nms_rotated(labels=...)` ignores labels, and that mmrotate's core
+  `bbox_flip` hardcodes `oc` (the training flip is `RRandomFlip`).
+- CUDA gives the same results as CPU; IoU 3000×3000 takes 5 ms on GPU.
+- Read DL4EO's oriented-det and mapped its MMRotate-migration fixes to phases:
+  [[Reference oriented-det]]. [[ADR-0003 Python 3.12 modern stack]] updated for Python 3.13.
 
 ## [2026-12-20 02:11 +0100] engineering | Phase 1 implemented: structures and ops
 

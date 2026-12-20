@@ -3,7 +3,7 @@ type: module
 title: "eosgg.ops.rotated"
 status: stable
 created: 2026-12-20T02:11+01:00
-updated: 2026-12-20T02:11+01:00
+updated: 2026-12-20T02:45+01:00
 tags:
   - engineering
   - module
@@ -68,8 +68,18 @@ Rotated-box IoU and NMS in pure PyTorch. This replaces the MMCV CUDA kernels
 | Batched NMS vs per-class NMS | identical |
 | CPU timing: 3000×3000 pairwise IoU / NMS | 0.60 s / 0.42 s |
 
+## MMCV parity (2026-12-20 02:45 +0100)
+
+Against MMCV 1.6.0 ([[Legacy Environment and MMCV Parity]]): pairwise IoU within 1.8e-7, IoF 3.6e-7, aligned 6e-8; class-agnostic
+and per-class NMS keep lists identical at 4 thresholds. CUDA gives the same results as CPU;
+3000×3000 IoU takes 5 ms and NMS of 3000 boxes 6 ms on an RTX PRO 5000.
+
+Note: MMCV's `nms_rotated(labels=...)` ignores the labels, and its CPU kernel uses `>=` while
+its CUDA kernel uses `>`. `batched_nms_rotated` reproduces mmrotate's per-class offset trick
+and uses `>` everywhere.
+
 ## Open points
 
 - Performance is fine for evaluation and patch merging. A `perf:` follow-up may be needed if
   the detector's training loop calls this heavily on GPU.
-- Parity against MMCV outputs is still pending, because the legacy environment is not installed.
+- ~~Parity against MMCV outputs~~: done 2026-12-20 02:45 +0100, see [[Legacy Environment and MMCV Parity]].

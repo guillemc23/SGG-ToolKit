@@ -1,0 +1,123 @@
+---
+type: engineering
+title: "Legacy Environment and MMCV Parity"
+status: evergreen
+created: 2026-12-20T02:45+01:00
+updated: 2026-12-20T02:45+01:00
+tags:
+  - engineering
+  - testing
+  - parity
+  - phase-1
+related:
+  - "[[Phase 1 Structures and ops]]"
+  - "[[ADR-0002 Plain PyTorch without OpenMMLab]]"
+  - "[[ADR-0006 Box coordinate and angle conventions]]"
+---
+
+# Legacy environment and MMCV parity
+
+**Recorded:** 2026-12-20 02:45 +0100
+
+The pure-PyTorch ops in `eosgg.ops` are checked against real MMCV 1.6.0 and mmrotate outputs.
+Those outputs come from a separate, throwaway environment, so eosgg never depends on MMCV.
+
+## The legacy environment
+
+`scripts/legacy/setup_env.sh` builds `.venv-legacy/`, which git ignores:
+
+| Package | Version | Note |
+| --- | --- | --- |
+| Python | 3.10 | the newest version mmcv-full 1.6 wheels support |
+| torch / torchvision | 1.12.1 / 0.13.1 (CPU) | from the PyTorch CPU index |
+| mmcv-full | 1.6.0 | prebuilt wheel from the OpenMMLab `cpu/torch1.12` index |
+| numpy | < 2 | mmcv 1.x is not numpy-2 compatible |
+
+Fixes the script applies for WSL2 and a modern glibc:
+
+- `patchelf --clear-execstack` on torch's shared libraries, which otherwise fail to load with
+  "cannot enable executable stack".
+- The mmcv extension declares `libssl.so.1.1` / `libcrypto.so.1.1` as NEEDED but uses no OpenSSL
+  symbol. The script checks that with `nm` and refuses to continue if any is used, then drops
+  the NEEDED entries.
+- `setuptools<70`, because mmcv 1.6 imports `pkg_resources`.
+
+Only `scripts/legacy/` may import `mmcv` (see [[Project Rules]]).
+
+## The fixture
+
+`scripts/legacy/dump_mmcv_fixtures.py` is a Typer CLI
+([[ADR-0005 Typer for command-line interfaces]]) that generates deterministic inputs (seed 0).
+It writes the inputs and MMCV's outputs to `tests/fixtures/mmcv_parity_v1.pt` (59 entries,
+about 900 KB, under the 1 MB large-file hook):
+
+- **Rotated IoU**: 200×170 boxes, 50 of them offset to about 20,000 px to stress float32.
+  Pairwise IoU, IoF and aligned IoU.
+- **Rotated NMS**: 400 boxes at thresholds 0.1, 0.3, 0.5 and 0.7, class-agnostic and per class.
+- **RoIAlignRotated**: 5 configurations (aligned and unaligned, clockwise and counter-clockwise,
+  sampling 1 and 2, outputs 7×7 and 5×3). Forward outputs and feature gradients.
+- **le90 transforms**: mmrotate `obb2poly`, `poly2obb` (on exact and jittered quads),
+  `obb2hbb`, `hbb2obb`, cv2-based `poly2obb_np`, and the training-pipeline flip.
+
+`tests/ops/test_mmcv_parity.py` (23 tests) skips when the fixture is missing.
+
+## Results (2026-12-20 02:45 +0100)
+
+| Op | Max difference vs MMCV | Tolerance in test |
+| --- | --- | --- |
+| `box_iou_rotated` pairwise | 1.8e-7 | 1e-6 |
+| `box_iou_rotated` IoF | 3.6e-7 | 1e-6 |
+| `box_iou_rotated` aligned | 6.0e-8 | 1e-6 |
+| `nms_rotated` | identical keep lists (4 thresholds) | exact |
+| `batched_nms_rotated` | identical keep lists (4 thresholds) | exact |
+| `roi_align_rotated` forward | 2.3e-6 to 6.1e-6 | 1e-5 |
+| `roi_align_rotated` gradient | 2.4e-6 to 4.8e-6 | 1e-5 |
+| `obb2poly`, `poly2obb`, `hbb2obb`, `obb2hbb` | 1e-13 or less | float64 default |
+| `BoxList.flip` (h, v, diagonal) | exact after the +1 shift | float64 default |
+
+Against a float64 reference, MMCV's float32 IoU is off by up to 1.6e-7 and ours by 1.2e-7. At
+20,000 px both are off by 1.36e-7.
+
+## Findings
+
+- **MMCV's `labels=` argument does nothing.** In mmcv 1.6, `nms_rotated(..., labels=...)`
+  appends the label column, but the CPU kernel never reads it, and the CUDA kernel's
+  `multi_label` branch loads the boxes with a stride of 6 and then ignores the label. The legacy
+  per-class NMS (mmrotate `multiclass_nms_rotated`) instead shifts each box centre by
+  `label * (max_coordinate + 1)`, and the fixture records exactly that. eosgg's
+  `batched_nms_rotated` matches it.
+- **MMCV thresholds differ by device.** The CPU kernel suppresses when `IoU >= thr`, the CUDA
+  kernel when `IoU > thr`. eosgg uses `>` on every device, as torchvision does.
+- **mmrotate has two flips.** The core `bbox_flip` in `core/bbox/transforms.py` hardcodes
+  `version = 'oc'`. Training uses `RRandomFlip.bbox_flip` in `datasets/pipelines/transforms.py`,
+  which for le90 maps `θ → norm(π − θ)` and keeps θ for diagonal flips. That is the reference.
+  The dump script extracts the method with `ast`, because importing the pipeline module would
+  need mmdet.
+- **Discrete vs continuous mirroring.** mmrotate flips with `W − x − 1`; eosgg uses `W − x`, by
+  design ([[ADR-0006 Box coordinate and angle conventions]]). The test applies the shift.
+- **mmrotate `obb2hbb` returns an OBB.** For le90 it returns the enclosing HBB as
+  `(cx, cy, w, h, 0)`, or `(cx, cy, h, w, −π/2)` when the box is taller than wide. eosgg returns
+  `xyxy`; the test compares through `hbb2obb`.
+- **`poly2obb` and the cv2 `poly2obb_np` disagree on irregular quads.** The torch version uses
+  the longest edge; the cv2 one uses `minAreaRect`. On jittered quads they differ by several
+  pixels and up to about 1.6 rad. eosgg matches the torch version exactly. Which one the STAR
+  annotation loader should use is open for Phase 2.
+
+## GPU consistency (2026-12-20 02:45 +0100)
+
+`tests/ops/test_cuda.py` checks that rotated IoU, NMS and RoI align give the same results on CUDA
+as on CPU. Timings on an RTX PRO 5000 Blackwell (laptop) with torch 2.16 + cu132:
+
+| Op | GPU | CPU (earlier) |
+| --- | --- | --- |
+| `box_iou_rotated` 3000×3000 | 0.005 s | 0.60 s |
+| `nms_rotated` 3000 boxes | 0.006 s | 0.42 s |
+| `roi_align_rotated` 1,024 RoIs, C=256, 7×7 | 0.018 s | 0.46 s |
+
+## How to regenerate
+
+```bash
+bash scripts/legacy/setup_env.sh
+.venv-legacy/bin/python scripts/legacy/dump_mmcv_fixtures.py
+uv run pytest tests/ops/test_mmcv_parity.py
+```

@@ -3,7 +3,7 @@ type: engineering
 title: "Phase 1 Structures and ops"
 status: evergreen
 created: 2026-12-20T02:02+01:00
-updated: 2026-12-20T02:11+01:00
+updated: 2026-12-20T02:45+01:00
 tags:
   - engineering
   - changelog
@@ -12,6 +12,8 @@ related:
   - "[[Package Architecture]]"
   - "[[ADR-0002 Plain PyTorch without OpenMMLab]]"
   - "[[Phase 0 Rules and restructure]]"
+  - "[[Legacy Environment and MMCV Parity]]"
+  - "[[Reference oriented-det]]"
 ---
 
 # Phase 1: box structures and pure-PyTorch ops
@@ -54,8 +56,10 @@ The legacy MMCV environment is not installed, so the references are independent 
 - rotated RoI align at angle 0 is checked against `torchvision.ops.roi_align(aligned=True)`
 - conversions are checked for round trips, and `gradcheck` covers the differentiable ops
 
-Parity against MMCV outputs can be added later as fixtures if the legacy environment is
-recreated.
+**Update 2026-12-20 02:45 +0100:** the legacy environment was recreated (Python 3.10, torch 1.12.1, mmcv-full
+1.6.0) and every op now also has a parity test against real MMCV / mmrotate outputs. See
+[[Legacy Environment and MMCV Parity]]. Lessons from DL4EO's MMRotate-free framework are mapped
+to phases in [[Reference oriented-det]].
 
 ## Module notes
 
@@ -75,6 +79,11 @@ Decision recorded: [[ADR-0006 Box coordinate and angle conventions]].
 - Rotated RoI align at angle 0 equals torchvision `roi_align`.
 - CPU timings: 3000×3000 rotated IoU 0.60 s, rotated NMS 0.42 s, rotated RoI align for 1,024
   RoIs (C=256, 7×7) 0.46 s.
+- **MMCV 1.6.0 parity (2026-12-20 02:45 +0100)**: rotated IoU within 1.8e-7, NMS keep lists identical, RoI align
+  within 6.1e-6 (forward) and 4.8e-6 (gradient), le90 transforms within 1e-13, flips exact.
+- **GPU (2026-12-20 02:45 +0100)**: CUDA matches CPU. On an RTX PRO 5000 Blackwell, IoU 3000×3000 takes 5 ms, NMS
+  6 ms, RoI align (1,024 RoIs) 18 ms.
+- The suite has 124 tests (23 parity, 3 CUDA), all passing.
 
 ## Commits
 
@@ -88,6 +97,17 @@ Decision recorded: [[ADR-0006 Box coordinate and angle conventions]].
 | `f3567aa` | 2026-12-20 02:07 +0100 | feat: add pure-pytorch rotated box iou and nms |
 | `b450254` | 2026-12-20 02:09 +0100 | feat: add pure-pytorch rotated roi align |
 | `66387b2` | 2026-12-20 02:11 +0100 | feat: add boxlist structure for hbb and obb boxes |
+
+| `0b46ea7` | 2026-12-20 02:13 +0100 | docs: record phase 1 modules, adr-0006 and results in vault |
+| `613abce` | 2026-12-20 02:34 +0100 | chore: use cuda 13.2 torch wheels on python 3.13 (user's pyproject change) |
+| `a6c683e` | 2026-12-20 02:34 +0100 | dev: target python 3.13 in ruff and mypy |
+| `a3f2579` | 2026-12-20 02:45 +0100 | chore: ignore legacy venvs and track test fixtures |
+| `b0e7493` | 2026-12-20 02:45 +0100 | docs: allow mmcv only in scripts/legacy for parity fixtures |
+| `bfc0f66` | 2026-12-20 02:45 +0100 | dev: treat mmcv and cv2 as untyped in mypy |
+| `4b0488a` | 2026-12-20 02:45 +0100 | dev: add script to recreate the legacy mmcv environment |
+| `52170f8` | 2026-12-20 02:45 +0100 | dev: add typer cli to dump mmcv parity fixtures |
+| `d6c3aff` | 2026-12-20 02:45 +0100 | test: add parity tests against mmcv 1.6.0 outputs |
+| `ffec6d6` | 2026-12-20 02:45 +0100 | test: check rotated ops give the same results on cuda |
 
 The vault commit that records this table comes after the last hash above.
 
@@ -107,11 +127,16 @@ The vault commit that records this table comes after the last hash above.
 
 ## Still open
 
-- Parity against MMCV outputs needs the legacy environment. Fixtures can be added later under
-  `tests/fixtures/`.
-- GPU performance of rotated NMS and IoU has not been profiled yet.
+- ~~Parity against MMCV outputs~~: done 2026-12-20 02:45 +0100.
+- ~~GPU performance~~: measured 2026-12-20 02:45 +0100; fast enough that no `perf:` work is planned.
+- `poly2obb` (longest edge) vs cv2 `minAreaRect` for STAR annotations: decide in Phase 2.
+- MMCV's `nms_rotated(labels=...)` ignores labels; anything in `legacy/` that relied on it was
+  class-agnostic. Check the relation-head call sites when porting them in Phase 4.
 
 ## Log
 
 - 2026-12-20 02:02 +0100: phase started; plan recorded.
 - 2026-12-20 02:11 +0100: all five modules implemented and tested; vault notes written.
+- 2026-12-20 02:34 +0100: switched to Python 3.13 and torch 2.16 + cu132 (user's GPU setup).
+- 2026-12-20 02:45 +0100: legacy MMCV environment recreated; MMCV parity and CUDA tests added; oriented-det
+  lessons recorded. PR into `gui-dev` opened for review.

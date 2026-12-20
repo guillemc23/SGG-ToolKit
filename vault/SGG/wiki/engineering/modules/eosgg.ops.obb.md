@@ -3,7 +3,7 @@ type: module
 title: "eosgg.ops.obb"
 status: stable
 created: 2026-12-20T02:11+01:00
-updated: 2026-12-20T02:11+01:00
+updated: 2026-12-20T02:45+01:00
 tags:
   - engineering
   - module
@@ -49,3 +49,7 @@ Conversions for oriented boxes in the le90 convention
 - The rotation sense is pinned: a quarter turn maps the width axis onto `+y` (down), as in
   mmrotate.
 - `obb2hbb` matches the min/max of the corners exactly.
+- **MMCV/mmrotate parity (2026-12-20 02:45 +0100)**: `obb2poly`, `poly2obb` (exact and jittered quads),
+  `obb2hbb` and `hbb2obb` match mmrotate le90 to within 1e-13 ([[Legacy Environment and MMCV Parity]]). mmrotate's `obb2hbb`
+  returns the HBB as an le90 OBB, eosgg's returns `xyxy`. mmrotate's cv2 `poly2obb_np`
+  (`minAreaRect`) differs on irregular quads; the choice for STAR is open in Phase 2.

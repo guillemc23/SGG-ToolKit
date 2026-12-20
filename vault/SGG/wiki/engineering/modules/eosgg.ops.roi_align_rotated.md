@@ -3,7 +3,7 @@ type: module
 title: "eosgg.ops.roi_align_rotated"
 status: stable
 created: 2026-12-20T02:11+01:00
-updated: 2026-12-20T02:11+01:00
+updated: 2026-12-20T02:45+01:00
 tags:
   - engineering
   - module
@@ -53,3 +53,9 @@ Rotated RoI align, used by the Oriented R-CNN RoI head of [[HOD-Net]]
 - A half turn (`angle + π`) gives the output flipped in both spatial dimensions.
 - `gradcheck` with respect to the features passes.
 - CPU timing: 1,024 RoIs, C=256, 7×7, sampling ratio 2: 0.46 s.
+
+## MMCV parity (2026-12-20 02:45 +0100)
+
+All 5 recorded configurations (aligned and unaligned, both rotation senses, sampling 1 and 2,
+7×7 and 5×3) match MMCV 1.6.0 `roi_align_rotated` within 6.1e-6 on the outputs and 4.8e-6 on
+the feature gradients ([[Legacy Environment and MMCV Parity]]). CUDA matches CPU; the 1,024-RoI case takes 18 ms on GPU.
