@@ -1,5 +1,7 @@
-"""Box coders of Oriented R-CNN: regression targets to and from boxes.
+"""Box coders of the HOD-Net detectors: regression targets to and from boxes.
 
+- :class:`DeltaXYWHBBoxCoder` (horizontal RPN and RoI head of the HBB detector): horizontal
+  boxes to horizontal boxes, a port of mmdet's ``DeltaXYWHBBoxCoder``.
 - :class:`MidpointOffsetCoder` (oriented RPN): horizontal anchors to oriented proposals, a
   port of mmrotate's ``MidpointOffsetCoder``.
 - :class:`DeltaXYWHACoder` (RoI head): oriented proposals to oriented boxes, a port of
@@ -16,10 +18,87 @@ import torch
 
 from eosgg.ops.obb import norm_angle_le90, obb2hbb, obb2poly, poly2obb
 
-__all__ = ["DeltaXYWHACoder", "MidpointOffsetCoder"]
+__all__ = ["DeltaXYWHACoder", "DeltaXYWHBBoxCoder", "MidpointOffsetCoder"]
 
 # Largest |log| of a width or height scale applied by a delta: log(1000 / 16).
 _MAX_RATIO = abs(math.log(16 / 1000))
+
+
+class DeltaXYWHBBoxCoder:
+    """Encode horizontal boxes as centre and log-size deltas from horizontal reference boxes.
+
+    ``dx = (gx - px) / pw``, ``dy = (gy - py) / ph``, ``dw = log(gw / pw)``,
+    ``dh = log(gh / ph)``, with centres and sides of the reference box ``p`` and the target
+    ``g`` (continuous coordinates: ``w = x2 - x1``).
+
+    Args:
+        means: Means of the four deltas ``(dx, dy, dw, dh)``.
+        stds: Standard deviations of the four deltas (HBB RPN: ones; RoI head:
+            ``(0.1, 0.1, 0.2, 0.2)``).
+    """
+
+    def __init__(
+        self,
+        means: Sequence[float] = (0.0,) * 4,
+        stds: Sequence[float] = (1.0,) * 4,
+    ) -> None:
+        """Store the normalisation.
+
+        Args:
+            means: Means of the four deltas.
+            stds: Standard deviations of the four deltas.
+        """
+        self.means = tuple(means)
+        self.stds = tuple(stds)
+
+    def encode(self, rois: torch.Tensor, boxes: torch.Tensor) -> torch.Tensor:
+        """Compute the regression targets of boxes with respect to reference boxes.
+
+        Args:
+            rois: ``(N, 4)`` reference boxes ``(x1, y1, x2, y2)``.
+            boxes: ``(N, 4)`` target boxes ``(x1, y1, x2, y2)``.
+
+        Returns:
+            ``(N, 4)`` normalised deltas ``(dx, dy, dw, dh)``.
+        """
+        rois, boxes = rois.float(), boxes.float()
+        pxy, pwh = (rois[:, :2] + rois[:, 2:]) * 0.5, rois[:, 2:] - rois[:, :2]
+        gxy, gwh = (boxes[:, :2] + boxes[:, 2:]) * 0.5, boxes[:, 2:] - boxes[:, :2]
+        deltas = torch.cat([(gxy - pxy) / pwh, torch.log(gwh / pwh)], dim=1)
+        return (deltas - deltas.new_tensor(self.means)) / deltas.new_tensor(self.stds)
+
+    def decode(
+        self,
+        rois: torch.Tensor,
+        deltas: torch.Tensor,
+        max_shape: tuple[int, int] | None = None,
+    ) -> torch.Tensor:
+        """Apply deltas to reference boxes, for one or several classes at once.
+
+        Args:
+            rois: ``(N, 4)`` reference boxes ``(x1, y1, x2, y2)``.
+            deltas: ``(N, 4 K)`` normalised deltas, ``K`` boxes per reference (``K = 1`` for
+                the RPN, one per class for a class-specific RoI head).
+            max_shape: Image ``(H, W)``; if given, ``x`` is clamped to ``[0, W]`` and ``y`` to
+                ``[0, H]``.
+
+        Returns:
+            ``(N, 4 K)`` boxes ``(x1, y1, x2, y2)``.
+        """
+        num, per_roi = deltas.shape[0], deltas.shape[1] // 4
+        if num == 0:
+            return deltas
+        flat = deltas.reshape(-1, 4) * deltas.new_tensor(self.stds) + deltas.new_tensor(self.means)
+        ref = rois.repeat(1, per_roi).reshape(-1, 4)
+        pxy = (ref[:, :2] + ref[:, 2:]) * 0.5
+        pwh = ref[:, 2:] - ref[:, :2]
+        gxy = pxy + pwh * flat[:, :2]
+        gwh = pwh * flat[:, 2:].clamp(-_MAX_RATIO, _MAX_RATIO).exp()
+        boxes = torch.cat([gxy - gwh * 0.5, gxy + gwh * 0.5], dim=-1)
+        if max_shape is not None:
+            boxes[:, 0::2] = boxes[:, 0::2].clamp(0, max_shape[1])
+            boxes[:, 1::2] = boxes[:, 1::2].clamp(0, max_shape[0])
+        return boxes.reshape(num, -1)
 
 
 class MidpointOffsetCoder:
