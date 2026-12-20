@@ -7,7 +7,7 @@ import pytest
 import torch
 from torch import nn
 
-from eosgg.models.detectors.hodnet import HODNet, HODNetConfig, merge_detections
+from eosgg.models.detectors.hodnet import HBB_HODNET, HODNet, HODNetConfig, merge_detections
 from eosgg.models.detectors.oriented_rcnn import OrientedRCNN
 from eosgg.models.detectors.roi_head import Detections
 
@@ -18,6 +18,7 @@ class FakeBranch(nn.Module):
     def __init__(self, label: int, score: float = 0.9, hbb: bool = False) -> None:
         super().__init__()
         self.hbb = hbb
+        self.box_type = "hbb" if hbb else "obb"
         self.register_buffer("pixel_mean", torch.zeros(1, 3, 1, 1))
         self.register_buffer("pixel_std", torch.ones(1, 3, 1, 1))
         self.label = label
@@ -182,3 +183,12 @@ def test_merge_detections_of_horizontal_boxes() -> None:
     merged = merge_detections(parts, 0.4)
     assert merged.scores.tolist() == pytest.approx([0.9, 0.7, 0.6])
     assert merged.boxes_per_class is not None and merged.boxes_per_class.shape == (3, 3, 4)
+
+
+def test_config_defaults_to_the_box_type() -> None:
+    obb = HODNet(cast(OrientedRCNN, FakeBranch(label=1)), cast(OrientedRCNN, FakeBranch(label=1)))
+    assert obb.config == HODNetConfig()
+    hbb = FakeBranch(label=1, hbb=True)
+    assert HODNet(cast(OrientedRCNN, hbb), cast(OrientedRCNN, hbb)).config == HBB_HODNET
+    with pytest.raises(ValueError, match="mix box types"):
+        HODNet(cast(OrientedRCNN, hbb), cast(OrientedRCNN, FakeBranch(label=1)))

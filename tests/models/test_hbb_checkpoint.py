@@ -86,7 +86,8 @@ def test_hodnet_matches_legacy() -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cuda.matmul.allow_tf32 = False
-    model = load_hodnet(Path(WEIGHTS), config=HBB_HODNET).to(device)
+    model = load_hodnet(Path(WEIGHTS)).to(device)
+    assert model.config == HBB_HODNET
     det = model.detect(pixels, size_divisor=int(data["meta/pad"]))
     boxes, scores, labels = det.boxes.cpu(), det.scores.cpu(), det.labels.cpu()
 

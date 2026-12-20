@@ -118,7 +118,8 @@ class HODNet(nn.Module):
     Args:
         full: Branch for full-resolution and half-resolution tiles (checkpoint branch ``""``).
         coarse: Branch for quarter-resolution and coarser tiles (checkpoint branch ``"_d2"``).
-        config: Tiling and merging settings.
+        config: Tiling and merging settings. Defaults to :data:`HBB_HODNET` for
+            horizontal-box branches and to ``HODNetConfig()`` for oriented ones.
     """
 
     def __init__(
@@ -132,12 +133,19 @@ class HODNet(nn.Module):
         Args:
             full: Branch for full-resolution and half-resolution tiles.
             coarse: Branch for quarter-resolution and coarser tiles.
-            config: Tiling and merging settings.
+            config: Tiling and merging settings. Defaults to :data:`HBB_HODNET` for
+                horizontal-box branches and to ``HODNetConfig()`` for oriented ones.
+
+        Raises:
+            ValueError: If the branches predict different box types.
         """
         super().__init__()
+        if full.box_type != coarse.box_type:
+            raise ValueError("the HOD-Net branches mix box types")
         self.full = full
         self.coarse = coarse
-        self.config = config or HODNetConfig()
+        default = HBB_HODNET if full.box_type == "hbb" else HODNetConfig()
+        self.config = config or default
 
     @torch.no_grad()
     def detect(self, image: torch.Tensor, size_divisor: int = 1) -> Detections:
