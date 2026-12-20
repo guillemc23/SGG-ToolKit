@@ -42,7 +42,7 @@ dev = [
 ]
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py313"
 line-length = 100
 src = ["src", "tests"]
 extend-exclude = [".agents", ".claude", "legacy", "notebooks", "vault", "*.ipynb"]
@@ -74,7 +74,7 @@ convention = "google"
 docstring-code-format = true
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.13"
 files = ["src", "tests", "scripts"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
