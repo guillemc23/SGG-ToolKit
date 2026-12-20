@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T14:56+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,23 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 16:04 +0100] engineering | Phase 4b implemented: SGDet with the whole HOD-Net
+
+- Operation: `eng-phase-4b-done`, on branch `feat/phase-4b-sgdet-hbb` (started 15:03 from
+  `feat/phase-4-relation` at `d1eaa10`, PR #5 still open).
+- Added `objects` (detection selection, greedy class NMS) and SGDet to
+  [[eosgg.models.relation]], SGDet to [[eosgg.models.sgg]] (both HOD-Net branches), input
+  padding to [[eosgg.models.detectors]] and `--task sgdet` to [[eosgg.cli]]. New:
+  [[Phase 4b SGDet]], [[ADR-0010 SGDet port and legacy tie behaviour]]; updated
+  [[Legacy Environment and MMCV Parity]], [[Package Architecture]], [[Phase 4 Relation]] and
+  [[ADR-0009 Relation head port and legacy-exact preprocessing]].
+- Parity with `LOBB_RPCM_SGDet.pth` on test image 0701: the same 206 detections in the same
+  order on CPU (one near-tie swap on GPU), the same 42,230 pairs, relation outputs within
+  2.1e-5 except around duplicated detections, whose ties are rounding noise in legacy too.
+- Findings: the SGDet script disables pair pruning; converted checkpoints are smaller because
+  the published ones carry 0.96 GB of optimizer state and unused modules; `torch.cdist` is not
+  exact at image coordinates. HBB checkpoints move to Phase 4c.
 
 ## [2026-12-20 14:56 +0100] engineering | Phase 4 implemented: PPG pair pruning and RPCM relation head
 

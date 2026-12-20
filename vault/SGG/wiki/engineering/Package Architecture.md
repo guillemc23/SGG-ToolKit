@@ -3,7 +3,7 @@ type: engineering
 title: "Package Architecture"
 status: developing
 created: 2026-12-20T01:46+01:00
-updated: 2026-12-20T14:56+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - engineering
   - architecture
@@ -60,8 +60,8 @@ flowchart LR
 | `eosgg.ops` | Phase 1 done: [[eosgg.ops.obb]], [[eosgg.ops.hbb]], [[eosgg.ops.rotated]], [[eosgg.ops.roi_align_rotated]] |
 | `eosgg.data` | Phase 2 done (PR #2): [[eosgg.data.star_annotations]], [[eosgg.data.tiling]], [[eosgg.data.star]] (torchgeo `NonGeoDataset`), [[eosgg.data.transforms]], [[eosgg.data.collate]] |
 | `eosgg.models.*` (detector) | Phase 3 done, inference only (PR #4): [[eosgg.models.backbones]], [[eosgg.models.necks]], [[eosgg.models.detectors]], [[eosgg.models.convert]]. Training comes with the engine |
-| `eosgg.models.relation` | Phase 4 implemented for OBB PredCls / SGCls (branch `feat/phase-4-relation`): [[eosgg.models.relation]], [[eosgg.models.sgg]], with [[eosgg.ops.raster]] and [[eosgg.ops.resize]]. SGDet and HBB: Phase 4b; other heads later |
-| `eosgg.cli` | [[eosgg.cli]]: `eosgg data prepare-annotations`, `prepare-tiles` (Phase 2), `eosgg detector convert`, `predict` (Phase 3), `eosgg sgg convert`, `predict` (Phase 4) |
+| `eosgg.models.relation` | Phase 4 implemented for OBB PredCls / SGCls (PR #5): [[eosgg.models.relation]], [[eosgg.models.sgg]], with [[eosgg.ops.raster]] and [[eosgg.ops.resize]]. OBB SGDet: [[Phase 4b SGDet]] (branch `feat/phase-4b-sgdet-hbb`). HBB: Phase 4c; other heads later |
+| `eosgg.cli` | [[eosgg.cli]]: `eosgg data prepare-annotations`, `prepare-tiles` (Phase 2), `eosgg detector convert`, `predict` (Phase 3), `eosgg sgg convert`, `predict` (Phase 4; SGDet in Phase 4b) |
 | `eosgg.engine`, `eosgg.evaluation` | Phase 5 (planned) |
 
 ## Conventions

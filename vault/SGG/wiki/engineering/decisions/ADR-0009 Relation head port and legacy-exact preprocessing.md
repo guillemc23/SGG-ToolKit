@@ -3,7 +3,7 @@ type: decision
 title: "ADR-0009 Relation head port and legacy-exact preprocessing"
 status: accepted
 created: 2026-12-20T14:53+01:00
-updated: 2026-12-20T14:53+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - engineering
   - decision
@@ -65,3 +65,6 @@ labels in its pair filters, and its graph step uses dense objects × relations m
 - SGCls results from the CLI follow the paper's protocol, ground-truth leak included, unless
   `--no-gt-filter` is passed; the evaluation phase must report which one was used.
 - SGDet needs HOD-Net detections and a whole-image path; it is left for Phase 4b.
+- Update 2026-12-20 16:04 +0100: SGDet is done in [[Phase 4b SGDet]]
+  ([[ADR-0010 SGDet port and legacy tie behaviour]]), which also discusses the OpenCV choice
+  made here and the converted file sizes.

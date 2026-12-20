@@ -3,7 +3,7 @@ type: engineering
 title: "Legacy Environment and MMCV Parity"
 status: evergreen
 created: 2026-12-20T02:45+01:00
-updated: 2026-12-20T14:55+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - engineering
   - testing
@@ -166,6 +166,21 @@ reads features from. Run it with `PYTHONPATH=legacy/mmdetection_RS:legacy/mmrote
 Results are in [[Phase 4 Relation]]. The real-weight tests
 (`tests/models/test_sgg_checkpoint.py`) need `EOSGG_RPCM_WEIGHTS` and `EOSGG_STAR_ROOT` and
 skip in CI.
+
+## SGDet fixtures (Phase 4b, 2026-12-20 15:18–15:51 +0100)
+
+Two more commands in `scripts/legacy/dump_relation_fixtures.py`:
+
+| Command | Output | Contents |
+| --- | --- | --- |
+| `sgdet-components` | `tests/fixtures/sgdet_parity_v1.pt` (0.88 MB, committed) | detection selection (5 cases, through the legacy `batch()` with a fake detector), both class NMS passes (3 cases), a tiny SGDet head (20 detections, 210 pairs) |
+| `sgdet-checkpoint` | `data/processed/rpcm_sgdet_parity_v1.pt` (100 MB, git-ignored) | the whole legacy SGDet pipeline of `LOBB_RPCM_SGDet.pth` on test image 0701: both HOD-Net branches, `batch()`, the relation head (about 5 min on CPU) |
+
+Lessons from writing them (not toolkit bugs): round the tiny weights to half precision
+*before* running the legacy head; mmdet's Swin `train()` returns `None`, so do not chain
+`module.eval()`; import the mmrotate pipelines only after the legacy stubs are registered.
+Results are in [[Phase 4b SGDet]]; the real-weight SGDet tests are in
+`tests/models/test_sgg_checkpoint.py`.
 
 ## How to regenerate
 

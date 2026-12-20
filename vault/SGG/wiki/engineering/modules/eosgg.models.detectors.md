@@ -3,7 +3,7 @@ type: module
 title: "eosgg.models.detectors"
 status: stable
 created: 2026-12-20T13:55+01:00
-updated: 2026-12-20T14:55+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - engineering
   - module
@@ -11,6 +11,7 @@ tags:
   - detector
   - obb
 related:
+  - "[[Phase 4b SGDet]]"
   - "[[eosgg.models.relation]]"
   - "[[Phase 4 Relation]]"
   - "[[Phase 3 Detector]]"
@@ -87,6 +88,13 @@ A port of `RotatedTwoStageDetector_Mul.simple_test`
   (even image width).
 - **Merging**: tiles within a level are merged with a per-class rotated NMS at 0.4, then
   levels are merged the same way. Boxes are mapped back to original pixels.
+
+## Addition: input padding (Phase 4b, 2026-12-20 15:09 +0100, `e6b1b73`)
+
+`HODNet.detect(image, size_divisor=1)`: after normalisation the image is padded with zeros at
+the bottom and right to a multiple of `size_divisor`. The legacy SGDet test pipeline pads the
+full-resolution image to 32 (`Pad(size_divisor=32)`), which changes the tiling and so the
+detections; [[eosgg.models.sgg]] passes 32. The default 1 keeps the Phase 3 behaviour.
 
 ## Verification
 
