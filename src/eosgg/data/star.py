@@ -43,7 +43,7 @@ from eosgg.data.star_annotations import Split, StarImage, Vocabulary, read_cache
 from eosgg.data.tiling import sliding_windows, tile_scene_graph
 from eosgg.ops.obb import obb2hbb, obb2poly, poly2obb_min_area
 
-__all__ = ["STAR", "STARTiles", "boxes_sample", "load_rgb", "tile_file_name"]
+__all__ = ["STAR", "STARTiles", "boxes_sample", "export_tiles", "load_rgb", "tile_file_name"]
 
 Transform = Callable[[Sample], Sample]
 
@@ -379,3 +379,46 @@ class STARTiles(_StarBase):
         else:
             sample["image"] = load_rgb(self.root / image.file_name, entry.window)
         return self._finish(sample)
+
+
+def export_tiles(
+    dataset: STARTiles,
+    overwrite: bool = False,
+    progress: Callable[[int, int], None] | None = None,
+) -> int:
+    """Write the images of every tile of a dataset to its ``tile_dir``.
+
+    Each source image is decoded once and all its windows are cropped from it, so this is the
+    fast way to read tiles later. Tiles past the image border are zero-padded.
+
+    Args:
+        dataset: Tile dataset with ``tile_dir`` set.
+        overwrite: Rewrite tiles that already exist.
+        progress: Optional callback ``(images done, total images)``, called after each image.
+
+    Returns:
+        The number of tile files written.
+
+    Raises:
+        ValueError: If the dataset has no ``tile_dir``.
+    """
+    if dataset.tile_dir is None:
+        raise ValueError("the dataset has no tile_dir to export to")
+    by_image: dict[int, list[int]] = {}
+    for index, entry in enumerate(dataset.tiles):
+        by_image.setdefault(entry.image, []).append(index)
+    written = 0
+    for done, (image_index, tile_indices) in enumerate(sorted(by_image.items()), start=1):
+        targets = [(i, dataset.tile_path(i)) for i in tile_indices]
+        todo = [(i, p) for i, p in targets if p is not None and (overwrite or not p.exists())]
+        if todo:
+            source = dataset.root / dataset.images[image_index].file_name
+            with _no_pixel_limit(), Image.open(source) as image:
+                rgb = image.convert("RGB")
+                for i, path in todo:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    rgb.crop(dataset.tiles[i].window).save(path)
+                    written += 1
+        if progress is not None:
+            progress(done, len(by_image))
+    return written

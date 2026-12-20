@@ -8,7 +8,7 @@ from torch.utils.data import DataLoader
 from torchgeo.datamodules.utils import collate_fn_detection
 from torchgeo.datasets import NonGeoDataset
 
-from eosgg.data.star import STAR, STARTiles, load_rgb, tile_file_name
+from eosgg.data.star import STAR, STARTiles, export_tiles, load_rgb, tile_file_name
 from eosgg.data.star_annotations import load_star_annotations, write_cache
 from eosgg.ops.obb import obb2hbb
 
@@ -133,3 +133,23 @@ def test_load_rgb_window_pads(mini_star: MiniStar) -> None:
     crop = load_rgb(path, (30, 30, 50, 50))
     assert crop.shape == (3, 20, 20)
     assert crop[:, 15, 15].abs().sum() == 0
+
+
+def test_export_tiles(mini_star: MiniStar, cache: Path, tmp_path: Path) -> None:
+    ds = STARTiles(mini_star.dataset_root, cache, split="train", size=32, gap=8, tile_dir=tmp_path)
+    calls: list[tuple[int, int]] = []
+    assert export_tiles(ds, progress=lambda done, total: calls.append((done, total))) == len(ds)
+    assert calls == [(1, 1)]
+    assert export_tiles(ds) == 0  # already there
+    assert export_tiles(ds, overwrite=True) == len(ds)
+    cropped = STARTiles(mini_star.dataset_root, cache, split="train", size=32, gap=8)
+    for i in range(len(ds)):
+        path = ds.tile_path(i)
+        assert path is not None and path.exists()
+        assert torch.equal(ds[i]["image"], cropped[i]["image"])
+
+
+def test_export_tiles_needs_tile_dir(mini_star: MiniStar, cache: Path) -> None:
+    ds = STARTiles(mini_star.dataset_root, cache, split="train", size=32, gap=8)
+    with pytest.raises(ValueError, match="tile_dir"):
+        export_tiles(ds)
