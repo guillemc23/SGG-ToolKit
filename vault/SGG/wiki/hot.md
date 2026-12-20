@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T03:11+01:00
+updated: 2026-12-20T03:22+01:00
 tags:
   - meta
   - hot-cache
@@ -32,6 +32,8 @@ JSONs with the official split ([[ADR-0007 STAR annotation source and split]]). 1
 
 ## Recent Changes
 
+- 2026-12-20 03:22 +0100: GitHub Actions CI added (ruff, mypy, pytest, and commit messages on every PR). Phase 3
+  (detector) is started on `feat/phase-3-detector`.
 - 2026-12-20 03:09 +0100: Phase 2 done. Key finding: only 83.3% of val relations fit in a 1024 px tile, so Phase
   4 needs a whole-image relation path. The legacy val split leaks 11 test images; eosgg uses the
   folder split.
