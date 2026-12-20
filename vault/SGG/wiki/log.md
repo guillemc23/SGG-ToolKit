@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T03:22+01:00
+updated: 2026-12-20T03:28+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,13 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 03:28 +0100] engineering | CI fix: pin setup-uv release
+
+- Operation: `eng-ci-fix`, on branch `dev/github-actions-ci`.
+- The first CI run failed to resolve `astral-sh/setup-uv@v10` (no floating major tag). Pinned
+  `v10.4.2` in `573fb70` (03:25). The second run passed both jobs (checks in 1m29s). See
+  [[Project Rules]].
 
 ## [2026-12-20 03:22 +0100] engineering | GitHub Actions CI
 

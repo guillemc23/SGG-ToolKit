@@ -3,7 +3,7 @@ type: engineering
 title: "Project Rules"
 status: evergreen
 created: 2026-12-20T01:46+01:00
-updated: 2026-12-20T03:22+01:00
+updated: 2026-12-20T03:28+01:00
 tags:
   - engineering
   - rules
@@ -59,8 +59,10 @@ pushes to `main` and `gui-dev`:
 - **commit messages**: every non-merge commit a pull request adds is checked with
   `scripts/check_commit_msg.py`, the same script as the `commit-msg` hook.
 
-Actions are pinned to their current major versions (`actions/checkout@v7`,
-`astral-sh/setup-uv@v10`), and the uv cache is enabled. In-progress runs for the same branch are
+Actions are pinned to release tags: `actions/checkout@v7` (a major tag) and
+`astral-sh/setup-uv@v10.4.2`. setup-uv publishes no floating major tag, so `@v10` does not
+resolve and must be bumped to an exact release by hand (fixed 2026-12-20 03:25 +0100). The uv
+cache is enabled. In-progress runs for the same branch are
 cancelled. The workflow has read-only permissions.
 
 ## Command-line interfaces
