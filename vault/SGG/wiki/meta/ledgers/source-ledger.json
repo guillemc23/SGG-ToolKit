@@ -1,0 +1,143 @@
+{
+  "generated_at": "2026-12-20T00:05:13Z",
+  "schema": "claude-obsidian.source-ledger.v1",
+  "sources": {
+    "src-1ccbeb2d7df3e443278f": {
+      "authority": "official",
+      "content_kind": "webpage",
+      "content_sha256": "d678b3b7679609a2be7aee3a4e27a7ccc7a8e5b0ee51d1d32a540e8297f1b578",
+      "independence_key": "STAR authors (Li et al., Wuhan University)",
+      "ingested_at": "2026-12-19",
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/d678b3b7679609a2be7aee3a4e27a7ccc7a8e5b0ee51d1d32a540e8297f1b578.html"
+      },
+      "pages": [
+        "wiki/concepts/STAR Dataset.md",
+        "wiki/entities/SGG-ToolKit.md",
+        "wiki/questions/STAR Source Discrepancies.md",
+        "wiki/sources/STAR Project Page.md"
+      ],
+      "refresh_due": "2027-03-19",
+      "retrieved_at": "2026-12-19",
+      "review_status": "active",
+      "supersedes": null,
+      "title": "STAR project page (https://linlin-dev.github.io/project/STAR.html), fetched 2026-12-19"
+    },
+    "src-70601fd4c59bdae2f8a1": {
+      "authority": "official",
+      "content_kind": "document",
+      "content_sha256": "3bb01e43dbbb6971e779e39b0e17ca7fe070ee435868fb7e14804b999e2d623c",
+      "independence_key": "STAR authors (Li et al., Wuhan University)",
+      "ingested_at": "2026-12-19",
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/3bb01e43dbbb6971e779e39b0e17ca7fe070ee435868fb7e14804b999e2d623c.md"
+      },
+      "pages": [
+        "wiki/concepts/STAR Dataset.md",
+        "wiki/entities/SGG-ToolKit.md",
+        "wiki/sources/SGG-ToolKit Repository Docs.md"
+      ],
+      "refresh_due": "2027-06-19",
+      "retrieved_at": "2026-12-19",
+      "review_status": "active",
+      "supersedes": null,
+      "title": "SGG-ToolKit DATASET.md"
+    },
+    "src-81f9294cd2a68c508cf2": {
+      "authority": "official",
+      "content_kind": "document",
+      "content_sha256": "12956200fdb94041a2908f9f0e2d0ae6ee21ce5f0de02630f3c1b995182a2154",
+      "independence_key": "STAR authors (Li et al., Wuhan University)",
+      "ingested_at": "2026-12-19",
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/12956200fdb94041a2908f9f0e2d0ae6ee21ce5f0de02630f3c1b995182a2154.md"
+      },
+      "pages": [
+        "wiki/concepts/STAR Benchmark Results.md",
+        "wiki/concepts/STAR Evaluation Metrics.md",
+        "wiki/questions/STAR Source Discrepancies.md",
+        "wiki/sources/SGG-ToolKit Repository Docs.md"
+      ],
+      "refresh_due": "2027-06-19",
+      "retrieved_at": "2026-12-19",
+      "review_status": "active",
+      "supersedes": null,
+      "title": "SGG-ToolKit METRICS.md"
+    },
+    "src-9a7982bc07ba5587dfdb": {
+      "authority": "official",
+      "content_kind": "document",
+      "content_sha256": "9d977e3ca48e7ee8cdb7b55fa9c0909539fa34f3707de173d312fda92138e374",
+      "independence_key": "STAR authors (Li et al., Wuhan University)",
+      "ingested_at": "2026-12-19",
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/9d977e3ca48e7ee8cdb7b55fa9c0909539fa34f3707de173d312fda92138e374.md"
+      },
+      "pages": [
+        "wiki/concepts/HOD-Net.md",
+        "wiki/concepts/RPCM.md",
+        "wiki/entities/SGG-ToolKit.md",
+        "wiki/questions/STAR Source Discrepancies.md",
+        "wiki/sources/SGG-ToolKit Repository Docs.md"
+      ],
+      "refresh_due": "2027-06-19",
+      "retrieved_at": "2026-12-19",
+      "review_status": "active",
+      "supersedes": null,
+      "title": "SGG-ToolKit README.md"
+    },
+    "src-9f46982b74aededc13bf": {
+      "authority": "official",
+      "content_kind": "document",
+      "content_sha256": "a3886db2319fb89689cfd91e15ff5da3a2749838c4c736ab7deb22e4fe13d721",
+      "independence_key": "STAR authors (Li et al., Wuhan University)",
+      "ingested_at": "2026-12-19",
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/a3886db2319fb89689cfd91e15ff5da3a2749838c4c736ab7deb22e4fe13d721.md"
+      },
+      "pages": [
+        "wiki/entities/SGG-ToolKit.md",
+        "wiki/sources/SGG-ToolKit Repository Docs.md"
+      ],
+      "refresh_due": "2027-06-19",
+      "retrieved_at": "2026-12-19",
+      "review_status": "active",
+      "supersedes": null,
+      "title": "SGG-ToolKit INSTALL.md"
+    },
+    "src-e47970a529ca4cd13a20": {
+      "authority": "primary",
+      "content_kind": "document",
+      "content_sha256": "3df5697dbe3a3d2f1dd447c8d3c842f766adc9bbfe7cf530995c9695d220160c",
+      "independence_key": "STAR authors (Li et al., Wuhan University)",
+      "ingested_at": "2026-12-19",
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/3df5697dbe3a3d2f1dd447c8d3c842f766adc9bbfe7cf530995c9695d220160c.pdf"
+      },
+      "pages": [
+        "wiki/concepts/CAC Framework.md",
+        "wiki/concepts/HOD-Net.md",
+        "wiki/concepts/PPG Network.md",
+        "wiki/concepts/RPCM.md",
+        "wiki/concepts/SGG in Large-Size Satellite Imagery.md",
+        "wiki/concepts/STAR Benchmark Results.md",
+        "wiki/concepts/STAR Dataset.md",
+        "wiki/concepts/STAR Evaluation Metrics.md",
+        "wiki/entities/SGG-ToolKit.md",
+        "wiki/questions/STAR Source Discrepancies.md",
+        "wiki/sources/STAR Paper arXiv 2406.09410v3.md"
+      ],
+      "refresh_due": "2027-12-19",
+      "retrieved_at": "2026-12-19",
+      "review_status": "active",
+      "supersedes": null,
+      "title": "STAR paper, arXiv 2406.09410v3 (PDF)"
+    }
+  }
+}
