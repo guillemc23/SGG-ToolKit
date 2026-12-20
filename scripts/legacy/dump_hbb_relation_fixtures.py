@@ -635,7 +635,9 @@ def sgdet_checkpoint(
     relation: Annotated[Path, typer.Argument(exists=True, help="LHBB_RPCM_SGDet.pth")],
     dataset: Annotated[Path, typer.Argument(exists=True, help="Folder holding STAR-object/.")],
     cache: Annotated[Path, typer.Argument(exists=True, help="eosgg annotation cache (.h5).")],
-    image: Annotated[str, typer.Option(help="Test image file name.")] = "0701.png",
+    image: Annotated[
+        str, typer.Option(help="Test image file name (0717 has enough detections for PPG).")
+    ] = "0717.png",
     output: Annotated[Path, typer.Option(help="Fixture file to write.")] = (
         REPO_ROOT / "data" / "processed" / "hbb_rpcm_sgdet_parity_v1.pt"
     ),
@@ -700,8 +702,10 @@ def sgdet_checkpoint(
         raw["labels"] = torch.cat(
             [torch.full((len(d),), c + 1, dtype=torch.int64) for c, d in enumerate(per_class[0])]
         )
-        raw["logits"] = torch.from_numpy(np.concatenate(logits).copy())[:, [48, *range(48)]]
-        raw["per_class"] = torch.from_numpy(np.concatenate(boxes).copy())
+        # Classes without detections hold empty lists (``hs_all``).
+        logits_2d = np.concatenate([a for a in logits if len(a)])
+        raw["logits"] = torch.from_numpy(logits_2d.copy())[:, [48, *range(48)]]
+        raw["per_class"] = torch.from_numpy(np.concatenate([a for a in boxes if len(a)]).copy())
         return result
 
     detector.simple_test = recorded
