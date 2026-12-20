@@ -198,3 +198,13 @@ def test_near_duplicate_boxes_have_iou_one() -> None:
     ious = box_iou_rotated(x, y, aligned=True)
     assert ious.min().item() > 0.9999
     assert ious.max().item() <= 1.0
+
+
+def test_degenerate_box_never_suppresses_or_is_suppressed() -> None:
+    # A zero-height detection (the coder can produce them) has no area: IoU 0 with everything.
+    line = torch.tensor([[1117.96, 1077.99, 4541.77, 0.0, 0.912]])
+    small = torch.tensor([[1117.96, 1077.99, 6.0, 4.0, 0.912]])
+    assert box_iou_rotated(line, small).item() == 0.0
+    boxes = torch.cat([small, line])
+    keep = batched_nms_rotated(boxes, torch.tensor([0.9, 0.3]), torch.tensor([4, 4]), 0.1)
+    assert keep.tolist() == [0, 1]

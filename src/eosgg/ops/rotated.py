@@ -79,17 +79,12 @@ def box_iou_rotated(
             raise ValueError(
                 f"aligned mode needs equal box counts, got {boxes1.shape[0]} and {boxes2.shape[0]}"
             )
-        # The clipping tolerances can overshoot by ~1e-5 relative; an intersection never
-        # exceeds the smaller box.
-        inter = torch.minimum(_pair_intersection(boxes1, boxes2, chunk_pairs), area1.minimum(area2))
+        inter = _pair_intersection(boxes1, boxes2, chunk_pairs)
         denom = area1 + area2 - inter if mode == "iou" else area1
         return inter / denom.clamp(min=eps)
 
     rows, cols = _hbb_overlapping_pairs(obb2hbb(boxes1), obb2hbb(boxes2))
-    pair_inter = torch.minimum(
-        _pair_intersection(boxes1[rows], boxes2[cols], chunk_pairs),
-        area1[rows].minimum(area2[cols]),
-    )
+    pair_inter = _pair_intersection(boxes1[rows], boxes2[cols], chunk_pairs)
     inter = boxes1.new_zeros((boxes1.shape[0], boxes2.shape[0]))
     inter = inter.index_put((rows, cols), pair_inter)
     denom = area1[:, None] + area2[None, :] - inter if mode == "iou" else area1[:, None]
@@ -274,7 +269,7 @@ def _pair_intersection(
         chunk_pairs: Maximum number of pairs clipped at once.
 
     Returns:
-        Intersection areas of shape ``(P,)``.
+        Intersection areas of shape ``(P,)``, at most the area of the smaller box of each pair.
     """
     if boxes1.shape[0] == 0:
         return boxes1.new_zeros(0)
@@ -291,7 +286,10 @@ def _pair_intersection(
         )
         for start in range(0, boxes1.shape[0], chunk_pairs)
     ]
-    return torch.cat(parts)
+    # The clipping tolerances can overshoot by ~1e-5 of the box size, which is not negligible
+    # next to a degenerate (zero-width) box; an intersection never exceeds the smaller box.
+    smaller = (boxes1[:, 2] * boxes1[:, 3]).minimum(boxes2[:, 2] * boxes2[:, 3])
+    return torch.cat(parts).minimum(smaller)
 
 
 def _clip_intersection_area(corners1: torch.Tensor, corners2: torch.Tensor) -> torch.Tensor:
