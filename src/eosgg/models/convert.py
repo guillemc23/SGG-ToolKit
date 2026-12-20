@@ -245,29 +245,38 @@ def convert_rpcm_predictor(state: Mapping[str, torch.Tensor]) -> dict[str, torch
     return {k: v for k, v in state.items() if not k.startswith(RPCM_UNUSED)}
 
 
-# Legacy relation-head entries the oriented PredCls / SGCls path never reads: the horizontal-box
-# feature extractors and the horizontal-box PPG.
+# Legacy relation-head entries the RPCM path never reads: the maskrcnn box feature extractors
+# (the object and union features come from the detector's RoI head).
 _RELATION_UNUSED = (
     "box_feature_extractor.",
     "union_feature_extractor.feature_extractor.",
-    "CF_HBB.",
-    "PPG_HBB.",
 )
+
+# Prefixes of the PPG autoencoders in the legacy relation head, per box type: the attribute the
+# legacy code loads them into, then the copy the published checkpoints store.
+_PPG_PREFIXES: dict[BoxType, tuple[str, str]] = {
+    "obb": ("PPG.", "CF."),
+    "hbb": ("PPG_HBB.", "CF_HBB."),
+}
 
 
 def convert_relation_head(
-    state: Mapping[str, torch.Tensor], allowed_pairs: torch.Tensor
+    state: Mapping[str, torch.Tensor], allowed_pairs: torch.Tensor, box_type: BoxType = "obb"
 ) -> dict[str, torch.Tensor]:
-    """Convert a legacy ``ROIRelationHead`` (RPCM, oriented boxes) state dict for ``RelationHead``.
+    """Convert a legacy ``ROIRelationHead`` (RPCM) state dict for ``RelationHead``.
 
-    The published RPCM checkpoints store the PPG autoencoders under ``CF.`` (the legacy code
-    loads the same weights from ``best_model_OBB.pth`` into ``PPG.``); either prefix is read.
+    The legacy head holds two PPG pair-pruning models, one per box type, and uses the one of
+    its detector. The published RPCM checkpoints store them under ``CF.`` (oriented) and
+    ``CF_HBB.`` (horizontal); the legacy code loads the same weights from
+    ``best_model_OBB.pth`` into ``PPG.`` and from ``best_model_HBB.pth`` into ``PPG_HBB.``.
+    Either prefix of the requested box type is read; the other box type's PPG is dropped.
 
     Args:
         state: Legacy relation head state dict, keys without the ``roi_heads.relation.``
             prefix.
         allowed_pairs: ``(C + 1, C + 1)`` allowed class pairs of the semantic filter (the
             legacy ``SF_list.json`` is not part of the checkpoint).
+        box_type: ``"obb"`` or ``"hbb"``: the box type of the checkpoint's detector.
 
     Returns:
         State dict for :class:`eosgg.models.relation.head.RelationHead`.
@@ -276,10 +285,12 @@ def convert_relation_head(
         KeyError: If a key belongs to no known component, or the PPG weights are missing.
     """
     out: dict[str, torch.Tensor] = {}
-    ppg_prefix = "PPG." if any(k.startswith("PPG.") for k in state) else "CF."
+    attribute, stored = _PPG_PREFIXES[box_type]
+    ppg_prefix = attribute if any(k.startswith(attribute) for k in state) else stored
+    all_ppg = tuple(p for pair in _PPG_PREFIXES.values() for p in pair)
     for key, value in state.items():
         if key.startswith(_RELATION_UNUSED) or (
-            key.startswith(("PPG.", "CF.")) and not key.startswith(ppg_prefix)
+            key.startswith(all_ppg) and not key.startswith(ppg_prefix)
         ):
             continue
         if key.startswith("union_feature_extractor.rect_conv."):
@@ -289,7 +300,10 @@ def convert_relation_head(
         elif not key.startswith("predictor."):
             raise KeyError(f"unexpected relation head key: {key}")
     if not any(k.startswith("ppg.") for k in out):
-        raise KeyError("no PPG weights ('PPG.' or 'CF.') in the relation head state dict")
+        raise KeyError(
+            f"no {box_type} PPG weights ('{attribute}' or '{stored}') in the relation head state "
+            "dict"
+        )
     predictor = convert_rpcm_predictor(strip_prefix(state, "predictor."))
     out.update({f"predictor.{k}": v for k, v in predictor.items()})
     out["semantic_filter.allowed"] = allowed_pairs.bool()
