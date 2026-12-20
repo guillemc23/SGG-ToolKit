@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T16:04+01:00
+updated: 2026-12-20T18:59+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,23 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 18:59 +0100] engineering | Phase 4c implemented: horizontal-box checkpoints
+
+- Operation: `eng-phase-4c-done`, on branch `feat/phase-4c-hbb` (started 17:34 from
+  `feat/phase-4b-sgdet-hbb` at `c4f1ef1`; PRs #5 and #6 still open).
+- Added the HBB HOD-Net (Faster R-CNN branches, `HBB_HODNET`) to [[eosgg.models.detectors]],
+  `batched_nms_offset` / `batched_nms_exact` to [[eosgg.ops.hbb]], HBB geometry, PPG
+  features, selection, class NMS and label matching to [[eosgg.models.relation]], HBB
+  checkpoints to [[eosgg.models.convert]], [[eosgg.models.sgg]] and [[eosgg.cli]]. New:
+  [[Phase 4c HBB]], [[ADR-0011 Horizontal-box port and legacy quirks]]; updated
+  [[eosgg.data.tiling]], [[Legacy Environment and MMCV Parity]] and [[Package Architecture]].
+- Parity with the published HBB weights: HOD-Net 169/169 detections on 0701 and 346/347 on
+  0717; PredCls / SGCls on 0701 with the same 10,000 pairs, labels and predicates (scores
+  within 7.3e-6); SGDet on 0717 with exact selection, the same ground-truth-matched PPG
+  labels and pairs, and identical predicates.
+- Fix: sliding windows are now column-major like the legacy split (`5efd5f4`); the row order
+  changed which tiles the HBB HOD-Net refines.
 
 ## [2026-12-20 16:04 +0100] engineering | Phase 4b implemented: SGDet with the whole HOD-Net
 

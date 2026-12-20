@@ -3,13 +3,14 @@ type: module
 title: "eosgg.cli"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T16:04+01:00
+updated: 2026-12-20T18:59+01:00
 tags:
   - engineering
   - module
   - cli
   - typer
 related:
+  - "[[Phase 4c HBB]]"
   - "[[eosgg.models.sgg]]"
   - "[[Phase 4 Relation]]"
   - "[[ADR-0005 Typer for command-line interfaces]]"
@@ -99,3 +100,14 @@ uv run eosgg sgg predict checkpoints/rpcm_sgdet.pt /mnt/d/star/STAR/STAR \
   and the detections as `boxes`, `labels`, `scores`. `--gt-filter` and `--min-side` have no
   effect. On 0701: 206 detections, 42,230 pairs; on 0717: 525 detections, 275,100 pairs, about
   200 s (16:00 +0100, see [[Phase 4b SGDet]]).
+
+## Horizontal boxes (Phase 4c, 2026-12-20 18:37 +0100, `5079b8a`, `a91feb4`)
+
+- `eosgg detector convert` / `predict` take `HBB_swin_L_OBD.pth`; `predict` writes `(N, 4)`
+  boxes and `boxes_per_class` `(N, C + 1, 4)` for horizontal checkpoints, and the tiling
+  follows the box type.
+- `eosgg sgg convert` takes `LHBB_RPCM_*.pth` and prints the box type. `eosgg sgg predict`
+  gives horizontal models the envelopes of the annotated polygons as ground truth;
+  `--gt-filter` (default on) also passes them to horizontal SGDet, whose PPG then reads
+  ground-truth-matched labels like the legacy evaluation. `--min-side` measures the shorter
+  side of either box type.

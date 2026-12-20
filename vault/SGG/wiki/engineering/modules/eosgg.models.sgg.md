@@ -3,12 +3,13 @@ type: module
 title: "eosgg.models.sgg"
 status: developing
 created: 2026-12-20T14:54+01:00
-updated: 2026-12-20T16:04+01:00
+updated: 2026-12-20T18:59+01:00
 tags:
   - engineering
   - module
   - relation
 related:
+  - "[[Phase 4c HBB]]"
   - "[[Phase 4b SGDet]]"
   - "[[Phase 4 Relation]]"
   - "[[ADR-0009 Relation head port and legacy-exact preprocessing]]"
@@ -64,3 +65,18 @@ checkpoint (see [[ADR-0009 Relation head port and legacy-exact preprocessing]]).
 also hold `coarse` (the second branch) and `size_divisor`: 3.1 GB. The size difference is
 explained in [[ADR-0010 SGDet port and legacy tie behaviour]] (optimizer state and unused
 modules).
+
+## Horizontal boxes (Phase 4c, 2026-12-20 18:37 +0100, `365d3dd`)
+
+- `SceneGraphGenerator(detector: TwoStageDetector, relation, ...)` takes either detector and
+  exposes `box_type`; mixing a horizontal detector with an oriented relation head raises.
+- `rescale(image, boxes, scale=1024, clip=True)`: horizontal boxes scale per axis and are
+  clipped to the resized image (mmdet `Resize` with `bbox_clip_border`); `prepare(..., clip)`.
+- `forward` checks the box width. In SGDet it accepts optional ground truth: horizontal
+  models match the detections to it (IoU 0.5) and give PPG those labels, as the LHBB SGDet
+  script does; without it PPG reads the predicted labels.
+- SGDet (horizontal): HOD-Net with `HBB_HODNET`, selection with the HBB thresholds, class NMS
+  on `boxes_per_class`; each reported box is the detection's box for its final class, in
+  image pixels.
+- `load_rpcm_checkpoint` and `load_sgg` build the detector with `build_detector` and store
+  the box type in the relation config.

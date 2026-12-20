@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T16:04+01:00
+updated: 2026-12-20T18:59+01:00
 tags:
   - meta
   - hot-cache
@@ -15,12 +15,11 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-20 16:04 +0100: [[Phase 4b SGDet]] is implemented on `feat/phase-4b-sgdet-hbb` (stacked on
-the Phase 4 PR #5). The published `LOBB_RPCM_SGDet.pth` runs end to end in
-[[eosgg.models.sgg]]: whole HOD-Net, legacy detection selection and class NMS, RPCM over every
-pair. On test image 0701 it matches the legacy run (same detections and pairs; differences only
-around duplicated detections, which tie in legacy too,
-[[ADR-0010 SGDet port and legacy tie behaviour]]). 300 tests pass, plus 6 local-only ones.
+2026-12-20 18:59 +0100: [[Phase 4c HBB]] is implemented on `feat/phase-4c-hbb` (stacked on PRs #5 and #6). All
+published STAR checkpoints now run in plain PyTorch: the HBB HOD-Net (`HBB_swin_L_OBD.pth`) and
+`LHBB_RPCM_{PredCls,SGCls,SGDet}.pth`, matching the legacy toolkit on test images 0701 and 0717
+([[ADR-0011 Horizontal-box port and legacy quirks]]). Tile windows now follow the legacy
+column-major order. 361 tests pass, plus 13 local-only ones.
 
 ## Key Recent Facts
 
@@ -35,6 +34,11 @@ around duplicated detections, which tie in legacy too,
 
 ## Recent Changes
 
+- 2026-12-20 18:59 +0100: Phase 4c done for HBB. The HBB scripts keep PPG in SGDet (with
+  ground-truth-matched labels, a leak reproduced by default in the CLI) and use 4 GCN steps in
+  SGCls; HBB SGDet on 0717 takes about 20 s. The tile order bug (row vs column) only showed on
+  images with more than four half-resolution tiles. Next: evaluation (Phase 5), SGDet memory
+  chunking for dense OBB images.
 - 2026-12-20 16:04 +0100: Phase 4b done for OBB SGDet. No pair pruning in SGDet (as the legacy
   script runs); dense images are slow (0717: 525 detections, 275,100 pairs, about 200 s, 44 GB
   peak). Converted checkpoints are smaller because optimizer state and unused modules are

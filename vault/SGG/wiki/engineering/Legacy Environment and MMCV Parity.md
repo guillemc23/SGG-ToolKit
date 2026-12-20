@@ -3,13 +3,14 @@ type: engineering
 title: "Legacy Environment and MMCV Parity"
 status: evergreen
 created: 2026-12-20T02:45+01:00
-updated: 2026-12-20T16:04+01:00
+updated: 2026-12-20T18:59+01:00
 tags:
   - engineering
   - testing
   - parity
   - phase-1
 related:
+  - "[[Phase 4c HBB]]"
   - "[[eosgg.ops.resize]]"
   - "[[eosgg.ops.raster]]"
   - "[[Phase 4 Relation]]"
@@ -181,6 +182,25 @@ Lessons from writing them (not toolkit bugs): round the tiny weights to half pre
 `module.eval()`; import the mmrotate pipelines only after the legacy stubs are registered.
 Results are in [[Phase 4b SGDet]]; the real-weight SGDet tests are in
 `tests/models/test_sgg_checkpoint.py`.
+
+## HBB fixtures (Phase 4c, 2026-12-20 17:52–2026-12-20 18:59 +0100)
+
+The horizontal-box checkpoints run on `legacy/lib_mmdet`, the mmdet fork the toolkit installs
+as `mmdet`, so the HBB dump scripts put it (and `legacy/mmrote_RS`) first on the path:
+`PYTHONPATH=legacy/lib_mmdet:legacy/mmrote_RS .venv-legacy/bin/python ...`.
+
+| Script, command | Output | Contents |
+| --- | --- | --- |
+| `dump_hbb_fixtures.py components` | `tests/fixtures/hbb_detector_parity_v1.pt` (committed) | tiny random RPN and RoI heads, the box coder, `multiclass_nms` on both sides of mmcv's 10,000-box split |
+| `dump_hbb_fixtures.py checkpoint`, `hodnet` | `data/processed/hbb_branch_parity_v1.pt`, `hbb_hodnet_parity_v1.pt` (git-ignored) | one branch of `HBB_swin_L_OBD.pth` on a tile; the whole HOD-Net on test image 0701 |
+| `dump_hbb_relation_fixtures.py components` | `tests/fixtures/hbb_relation_parity_v1.pt` (0.75 MB, committed) | HBB geometry, layout masks (bit-packed), PPG_HBB features and pair ranking, a tiny PredCls / SGCls head (60-pair budget) |
+| `dump_hbb_relation_fixtures.py sgdet-components` | `tests/fixtures/hbb_sgdet_parity_v1.pt` (0.68 MB, committed) | HBB selection (5 cases, zero-area boxes), class NMS on per-class boxes (3 cases), a tiny SGDet head with ground-truth-matched PPG labels |
+| `dump_hbb_relation_fixtures.py checkpoint --mode predcls\|sgcls` | `data/processed/hbb_rpcm_{predcls,sgcls}_parity_v1.pt` (32 MB each, git-ignored) | `LHBB_RPCM_*.pth` on test image 0701 (about 1 min on CPU each) |
+| `dump_hbb_relation_fixtures.py sgdet-checkpoint` | `data/processed/hbb_rpcm_sgdet_parity_v1.pt` (git-ignored) | the whole legacy HBB SGDet pipeline on 0701, with the raw HOD-Net output |
+
+Lessons from writing them (not toolkit bugs): the real-weight relation head needs 4096-d
+object features; `maskrcnn_benchmark` is importable only after the legacy setup; classes
+without detections come back as 1-d empty arrays. Results are in [[Phase 4c HBB]].
 
 ## How to regenerate
 
