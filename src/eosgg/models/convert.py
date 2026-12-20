@@ -7,12 +7,13 @@ the matching eosgg module. Tensors are reused, not copied, unless they must be p
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import torch
 
 __all__ = [
     "convert_fpn",
+    "convert_roi_head",
     "convert_rpn_head",
     "convert_swin",
     "relative_position_index",
@@ -161,6 +162,41 @@ def convert_rpn_head(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tenso
         if re.fullmatch(r"rpn_(conv|cls|reg)\.(weight|bias)", key) is None:
             raise KeyError(f"unexpected RPN head key: {key}")
     return dict(state)
+
+
+def convert_roi_head(
+    state: Mapping[str, torch.Tensor], class_order: Sequence[int] | None = None
+) -> dict[str, torch.Tensor]:
+    """Convert an mmrotate ``OrientedStandardRoIHead`` state dict for ``OrientedRoIHead``.
+
+    The box head keeps its names under ``bbox_head.``; the classifier rows are reordered from
+    mmdet's ``(class_0, ..., class_{C-1}, background)`` to eosgg's ``(background, class_1,
+    ..., class_C)``.
+
+    Args:
+        state: mmrotate RoI head state dict, keys without the ``roi_head.`` prefix.
+        class_order: For each eosgg class ``1 .. C`` in order, the index of the matching
+            mmdet class. ``None`` keeps mmdet's order (eosgg class ``i`` = mmdet ``i - 1``).
+
+    Returns:
+        State dict for :class:`eosgg.models.detectors.roi_head.OrientedRoIHead`.
+
+    Raises:
+        KeyError: If a key is not part of a shared-2FC rotated box head state dict.
+        ValueError: If ``class_order`` is not a permutation of the mmdet classes.
+    """
+    out: dict[str, torch.Tensor] = {}
+    for key in state:
+        if re.fullmatch(r"bbox_head\.(shared_fcs\.[01]|fc_cls|fc_reg)\.(weight|bias)", key) is None:
+            raise KeyError(f"unexpected RoI head key: {key}")
+    num_classes = state["bbox_head.fc_cls.weight"].shape[0] - 1
+    order = list(range(num_classes)) if class_order is None else list(class_order)
+    if sorted(order) != list(range(num_classes)):
+        raise ValueError(f"class_order must be a permutation of 0..{num_classes - 1}")
+    rows = torch.tensor([num_classes, *order])
+    for key, value in state.items():
+        out[key] = value[rows] if key.startswith("bbox_head.fc_cls.") else value
+    return out
 
 
 def _unfold_to_cat(channels: int) -> torch.Tensor:

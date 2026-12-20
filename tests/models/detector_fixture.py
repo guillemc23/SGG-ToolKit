@@ -7,8 +7,9 @@ from typing import Any
 import torch
 
 from eosgg.models.backbones import SwinBackbone, SwinConfig
-from eosgg.models.convert import convert_fpn, convert_rpn_head, convert_swin
+from eosgg.models.convert import convert_fpn, convert_roi_head, convert_rpn_head, convert_swin
 from eosgg.models.detectors.anchors import AnchorGenerator
+from eosgg.models.detectors.roi_head import OrientedRoIHead, RoITestConfig
 from eosgg.models.detectors.rpn import OrientedRPNHead, RPNTestConfig
 from eosgg.models.necks import FPN
 
@@ -115,3 +116,29 @@ def rpn_test_config() -> RPNTestConfig:
 def proposals() -> list[torch.Tensor]:
     """eosgg proposals for the fixture's main input (checked against mmrotate in test_rpn)."""
     return tiny_rpn().predict(pyramid(), rpn_test_config())
+
+
+def tiny_roi_head() -> OrientedRoIHead:
+    """eosgg oriented RoI head built like the fixture's, with its converted weights."""
+    cfg = config("roi")
+    extractor, head = cfg["bbox_roi_extractor"], cfg["bbox_head"]
+    roi_head = OrientedRoIHead(
+        in_channels=head["in_channels"],
+        num_classes=head["num_classes"],
+        fc_channels=head["fc_out_channels"],
+        strides=extractor["featmap_strides"],
+        roi_size=head["roi_feat_size"],
+        finest_scale=extractor["finest_scale"],
+    )
+    roi_head.load_state_dict(convert_roi_head(state_dict("roi")))
+    return roi_head.eval()
+
+
+def roi_test_config() -> RoITestConfig:
+    """The fixture's RoI head test configuration."""
+    cfg = config("roi")["test_cfg"]
+    return RoITestConfig(
+        score_thr=cfg["score_thr"],
+        iou_threshold=cfg["nms"]["iou_thr"],
+        max_per_img=cfg["max_per_img"],
+    )
