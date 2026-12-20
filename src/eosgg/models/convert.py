@@ -13,6 +13,7 @@ from typing import Any
 
 import torch
 
+from eosgg.models.detectors.hodnet import HODNet, HODNetConfig
 from eosgg.models.detectors.oriented_rcnn import OrientedRCNN, hodnet_branch
 
 __all__ = [
@@ -22,6 +23,7 @@ __all__ = [
     "convert_roi_head",
     "convert_rpn_head",
     "convert_swin",
+    "load_hodnet",
     "load_hodnet_branch",
     "load_mmdet_checkpoint",
     "relative_position_index",
@@ -298,6 +300,26 @@ def load_hodnet_branch(
     model = hodnet_branch(num_classes)
     model.load_state_dict(convert_oriented_rcnn(state, branch, class_order))
     return model
+
+
+def load_hodnet(
+    path: Path,
+    class_names: Sequence[str] | None = None,
+    config: HODNetConfig | None = None,
+) -> HODNet:
+    """Build HOD-Net with both branches loaded from a published checkpoint.
+
+    Args:
+        path: HOD-Net OBB checkpoint (e.g. ``OBB_swin_L_OBD.pth``).
+        class_names: See :func:`load_hodnet_branch`.
+        config: Tiling and merging settings.
+
+    Returns:
+        The detector in eval mode.
+    """
+    full = load_hodnet_branch(path, "", class_names)
+    coarse = load_hodnet_branch(path, "_d2", class_names)
+    return HODNet(full, coarse, config).eval()
 
 
 def _unfold_to_cat(channels: int) -> torch.Tensor:
