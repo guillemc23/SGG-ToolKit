@@ -90,7 +90,6 @@ def test_hbb2obb_round_trip() -> None:
     [
         (obb2corners, (3, 4)),
         (poly2obb, (3, 5)),
-        (poly2obb_min_area, (3, 7)),
         (hbb2obb, (3, 5)),
         (regularize_obb, (3,)),
     ],
@@ -140,3 +139,35 @@ def test_poly2obb_min_area_encloses_and_is_tighter() -> None:
     area = fitted[:, 2] * fitted[:, 3]
     assert (area >= _poly_area(polys) - 1e-9).all()
     assert (fitted[:, 2] >= fitted[:, 3]).all()
+
+
+@pytest.mark.parametrize("shape", [(3, 7), (3, 2)])
+def test_poly2obb_min_area_bad_shapes_raise(shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="even last dimension"):
+        poly2obb_min_area(torch.zeros(shape))
+
+
+def test_poly2obb_min_area_eight_points_is_minimal() -> None:
+    # Union rectangles of two oriented boxes (the relation head's union boxes).
+    first, second = _random_le90(100, seed=4), _random_le90(100, seed=5)
+    points = torch.cat((obb2poly(first), obb2poly(second)), dim=-1)  # (100, 16)
+    fitted = poly2obb_min_area(points)
+    corners = points.unflatten(-1, (8, 2)) - fitted[:, None, :2]
+    cos, sin = torch.cos(fitted[:, 4:5]), torch.sin(fitted[:, 4:5])
+    u = corners[..., 0] * cos + corners[..., 1] * sin
+    v = corners[..., 1] * cos - corners[..., 0] * sin
+    assert (u.abs() <= fitted[:, 2:3] / 2 + 1e-9).all()
+    assert (v.abs() <= fitted[:, 3:4] / 2 + 1e-9).all()
+    # No direction of a fine sweep gives a smaller enclosing rectangle.
+    sweep = torch.linspace(0, math.pi / 2, 2001, dtype=torch.float64)
+    pts = points.unflatten(-1, (8, 2))
+    su = (
+        pts[:, None, :, 0] * torch.cos(sweep)[:, None]
+        + pts[:, None, :, 1] * torch.sin(sweep)[:, None]
+    )
+    sv = (
+        pts[:, None, :, 1] * torch.cos(sweep)[:, None]
+        - pts[:, None, :, 0] * torch.sin(sweep)[:, None]
+    )
+    swept = ((su.amax(-1) - su.amin(-1)) * (sv.amax(-1) - sv.amin(-1))).amin(-1)
+    assert (fitted[:, 2] * fitted[:, 3] <= swept + 1e-9).all()
