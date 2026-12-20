@@ -536,5 +536,121 @@ def checkpoint(
     )
 
 
+def _legacy_hodnet_class() -> Any:  # noqa: ANN401 (the legacy class is untyped)
+    """Import the STAR toolkit's ``RotatedTwoStageDetector_Mul`` from its source file.
+
+    The ``maskrcnn_benchmark`` package is not importable (it needs compiled extensions), so
+    the module is loaded by path with stubs for the two toolkit modules it imports and does
+    not use at inference.
+
+    Returns:
+        The ``RotatedTwoStageDetector_Mul`` class.
+    """
+    import importlib.util
+
+    _stub_maskrcnn_benchmark()
+    base = ModuleType("maskrcnn_benchmark.modeling.detector.base_RS")
+    base.BaseDetector = torch.nn.Module  # type: ignore[attr-defined]
+    image_list = ModuleType("maskrcnn_benchmark.structures.image_list")
+    image_list.to_image_list = lambda *args, **kwargs: None  # type: ignore[attr-defined]
+    sys.modules.setdefault("maskrcnn_benchmark.structures", ModuleType("structures"))
+    sys.modules[base.__name__] = base
+    sys.modules[image_list.__name__] = image_list
+    path = REPO_ROOT / "legacy/maskrcnn_benchmark/modeling/detector/two_stage_RS_multi_12.py"
+    spec = importlib.util.spec_from_file_location("legacy_two_stage_rs_multi_12", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.RotatedTwoStageDetector_Mul
+
+
+@app.command(help="Run the legacy HOD-Net large-image inference on a whole image.")
+def hodnet(
+    weights: Annotated[Path, typer.Argument(exists=True, help="OBB_swin_L_OBD.pth")],
+    image: Annotated[Path, typer.Argument(exists=True, help="A STAR image (PNG).")],
+    output: Annotated[Path, typer.Option(help="Fixture file to write.")] = (
+        REPO_ROOT / "data" / "processed" / "hodnet_parity_v1.pt"
+    ),
+) -> None:
+    """Dump the legacy ``simple_test`` output of both HOD-Net branches on one image.
+
+    Args:
+        weights: HOD-Net OBB checkpoint.
+        image: Source image.
+        output: Output file.
+    """
+    build_backbone, build_neck, build_head = _builders()
+    from PIL import Image
+
+    detector_cls = _legacy_hodnet_class()
+    Image.MAX_IMAGE_PIXELS = None
+    cfg_path = REPO_ROOT / "legacy" / "configs" / "RSOBB" / "STAR_obb_sgdet.py"
+    namespace: dict[str, Any] = {}
+    exec(compile(cfg_path.read_text(), str(cfg_path), "exec"), namespace)
+    model_cfg = namespace["model"]
+    state = torch.load(weights, map_location="cpu")["state_dict"]
+
+    def load(module: torch.nn.Module, prefix: str) -> torch.nn.Module:
+        """Load the checkpoint entries under a prefix into a module.
+
+        Args:
+            module: Module to fill.
+            prefix: Component prefix, e.g. ``"backbone_d2."``.
+
+        Returns:
+            The module.
+        """
+        sub = {k[len(prefix) :]: v for k, v in state.items() if k.startswith(prefix)}
+        module.load_state_dict(sub)
+        return module
+
+    branches = []
+    for suffix in ("", "_d2"):
+        backbone = load(
+            build_backbone(dict(model_cfg["backbone"], init_cfg=None)), f"backbone{suffix}."
+        )
+        neck = load(build_neck(model_cfg["neck"]), f"neck{suffix}.")
+        rpn = load(
+            build_head(dict(model_cfg["rpn_head"], test_cfg=model_cfg["test_cfg"]["rpn"])),
+            f"rpn_head{suffix}.",
+        )
+        roi = load(
+            build_head(dict(model_cfg["roi_head"], test_cfg=model_cfg["test_cfg"]["rcnn"])),
+            f"roi_head{suffix}.",
+        )
+        branches.append((backbone, neck, rpn, roi))
+
+    detector = detector_cls.__new__(detector_cls)
+    torch.nn.Module.__init__(detector)
+    detector.all_extract_feat = [torch.nn.Sequential(b, n) for b, n, _, _ in branches]
+    detector.all_RPN = [rpn for _, _, rpn, _ in branches]
+    detector.all_ROI = [roi for _, _, _, roi in branches]
+
+    with Image.open(image) as im:
+        pixels = torch.from_numpy(np.asarray(im.convert("RGB"), dtype=np.uint8).copy())
+    tensor = pixels.permute(2, 0, 1).float()
+    tensor = (tensor - torch.tensor(MEAN)[:, None, None]) / torch.tensor(STD)[:, None, None]
+    with torch.no_grad():
+        per_class, logits, _ = detector.simple_test(tensor[None], None)
+    dets, labels, cls_logits = [], [], []
+    for label, (boxes, scores) in enumerate(zip(per_class[0], logits, strict=True)):
+        if len(boxes) == 0:
+            continue
+        dets.append(torch.from_numpy(np.asarray(boxes, dtype=np.float32)))
+        labels.append(torch.full((len(boxes),), label, dtype=torch.long))
+        cls_logits.append(torch.from_numpy(np.asarray(scores, dtype=np.float32)).reshape(-1, 49))
+    out: dict[str, Any] = {
+        "meta/fixture_version": FIXTURE_VERSION,
+        "meta/image": image.name,
+        "meta/size": tuple(pixels.shape[:2]),
+        "dets": torch.cat(dets),
+        "labels": torch.cat(labels),
+        "class_logits": torch.cat(cls_logits),
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(out, output)
+    typer.echo(f"wrote {output}: {len(out['dets'])} detections on {image.name} {out['meta/size']}")
+
+
 if __name__ == "__main__":
     app()
