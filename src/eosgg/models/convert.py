@@ -23,6 +23,7 @@ __all__ = [
     "convert_fpn",
     "convert_oriented_rcnn",
     "convert_roi_head",
+    "convert_rpcm_predictor",
     "convert_rpn_head",
     "convert_swin",
     "infer_config",
@@ -211,6 +212,25 @@ def convert_roi_head(
     for key, value in state.items():
         out[key] = value[rows] if key.startswith("bbox_head.fc_cls.") else value
     return out
+
+
+# RPCM modules that the legacy inference never runs (their weights are dropped).
+RPCM_UNUSED = ("project_head2.", "linear_rel_rep2.", "norm_rel_rep2.", "linear_pred.")
+
+
+def convert_rpcm_predictor(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Convert a legacy RPCM predictor state dict for ``RPCMPredictor``.
+
+    The module names are kept; the weights of modules that inference never uses
+    (:data:`RPCM_UNUSED`) are dropped.
+
+    Args:
+        state: Legacy ``RPCM`` state dict, keys without the ``predictor.`` prefix.
+
+    Returns:
+        State dict for :class:`eosgg.models.relation.rpcm.RPCMPredictor`.
+    """
+    return {k: v for k, v in state.items() if not k.startswith(RPCM_UNUSED)}
 
 
 # Format tag of the checkpoints written by save_hodnet.
