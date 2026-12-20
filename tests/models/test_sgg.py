@@ -6,7 +6,9 @@ import pytest
 import torch
 
 from eosgg.models.backbones.swin import SwinConfig
+from eosgg.models.detectors.hodnet import HODNet
 from eosgg.models.detectors.oriented_rcnn import OrientedRCNN, OrientedRCNNConfig
+from eosgg.models.detectors.roi_head import Detections
 from eosgg.models.relation.head import RelationHead, RelationHeadConfig
 from eosgg.models.relation.rpcm import RPCMConfig, Task
 from eosgg.models.sgg import SceneGraphGenerator, load_sgg, rescale, save_sgg
@@ -15,12 +17,14 @@ from eosgg.models.sgg import SceneGraphGenerator, load_sgg, rescale, save_sgg
 def _tiny(task: Task) -> SceneGraphGenerator:
     torch.manual_seed(0)
     backbone = SwinConfig(embed_dim=8, depths=(1, 1, 1, 1), num_heads=(1, 1, 1, 1), window_size=4)
-    detector = OrientedRCNN(
-        OrientedRCNNConfig(backbone=backbone, fpn_channels=8, roi_fc_channels=16)
-    ).eval()
+    config = OrientedRCNNConfig(backbone=backbone, fpn_channels=8, roi_fc_channels=16)
+    detector = OrientedRCNN(config).eval()
+    coarse = OrientedRCNN(config).eval() if task == "sgdet" else None
     rpcm = RPCMConfig(feature_dim=16, hidden_dim=8, embed_dim=6, word_dim=5, mlp_dim=8)
-    config = RelationHeadConfig(rpcm=rpcm, roi_channels=8, max_pairs=4).for_task(task)
-    return SceneGraphGenerator(detector, RelationHead(config), image_scale=64).eval()
+    head = RelationHeadConfig(rpcm=rpcm, roi_channels=8, max_pairs=4).for_task(task)
+    return SceneGraphGenerator(
+        detector, RelationHead(head), image_scale=64, coarse=coarse, size_divisor=32
+    ).eval()
 
 
 def _scene() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -79,3 +83,49 @@ def test_save_checks_names_and_load_checks_format(tmp_path: Path) -> None:
     torch.save({"format": "other"}, tmp_path / "other.pt")
     with pytest.raises(ValueError, match="not an eosgg scene graph"):
         load_sgg(tmp_path / "other.pt")
+
+
+def _fake_detections(boxes: torch.Tensor, labels: torch.Tensor) -> Detections:
+    scores = torch.tensor([0.9, 0.8, 0.7, 0.05])
+    logits = torch.full((4, 49), -2.0)
+    logits[torch.arange(4), labels] = 3.0
+    return Detections(boxes, scores, labels, logits, torch.arange(4))
+
+
+def test_sgdet_detects_selects_and_round_trips(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    model = _tiny("sgdet")
+    assert model.relation.config.max_pairs is None
+    assert not model.relation.config.semantic_filter
+    image, boxes, _ = _scene()
+    seen: list[tuple[int, ...]] = []
+
+    def detect(self: HODNet, img: torch.Tensor, size_divisor: int = 1) -> Detections:
+        seen.append((size_divisor, *img.shape))
+        return _fake_detections(boxes, torch.tensor([5, 1, 9, 1]))
+
+    monkeypatch.setattr(HODNet, "detect", detect)
+    graph = model(image)
+    assert seen == [(32, 3, 96, 128)]
+    # Score 0.05 is below the 0.3 threshold; three objects listed class by class (1, 5, 9),
+    # all six ordered pairs kept (no filter, no PPG); classes come from the refined logits.
+    assert torch.equal(graph.boxes, boxes[[1, 0, 2]])
+    assert graph.pairs.shape == (6, 2) and graph.labels.shape == (3,)
+
+    path = tmp_path / "sgdet.pt"
+    save_sgg(model, path, [f"c{i}" for i in range(48)], [f"p{i}" for i in range(58)])
+    loaded, _, _ = load_sgg(path)
+    assert loaded.task == "sgdet" and loaded.coarse is not None
+    again = loaded(image)
+    assert torch.equal(again.pairs, graph.pairs)
+    torch.testing.assert_close(again.predicate_scores, graph.predicate_scores)
+
+
+def test_sgdet_needs_both_branches_and_given_box_tasks_need_boxes() -> None:
+    model = _tiny("sgdet")
+    model.coarse = None
+    with pytest.raises(ValueError, match="both HOD-Net branches"):
+        model(torch.zeros(3, 32, 32))
+    with pytest.raises(ValueError, match="needs the object boxes"):
+        _tiny("sgcls")(torch.zeros(3, 32, 32))
