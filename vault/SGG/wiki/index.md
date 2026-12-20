@@ -3,7 +3,7 @@ type: meta
 title: Wiki Index
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T02:45+01:00
+updated: 2026-12-20T02:51+01:00
 tags:
   - meta
   - index
@@ -52,9 +52,11 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/decisions/ADR-0004 Commit convention and tooling|ADR-0004]]: typed commits, ruff, mypy, pre-commit
   - [[wiki/engineering/decisions/ADR-0005 Typer for command-line interfaces|ADR-0005]]: Typer for every CLI
   - [[wiki/engineering/decisions/ADR-0006 Box coordinate and angle conventions|ADR-0006]]: continuous coordinates, le90 OBBs, rotation sense
+  - [[wiki/engineering/decisions/ADR-0007 STAR annotation source and split|ADR-0007]]: VG JSONs as source, official folder split, min-area OBBs
 - Changelogs
   - [[wiki/engineering/changes/Phase 0 Rules and restructure|Phase 0]]: rules, tooling, restructure (2026-12-20)
   - [[wiki/engineering/changes/Phase 1 Structures and ops|Phase 1]]: box structures and pure-PyTorch ops (implemented 2026-12-20 02:11, MMCV parity 02:45, branch `feat/phase-1-structures-ops`)
+  - [[wiki/engineering/changes/Phase 2 Data|Phase 2]]: torchgeo-compatible STAR data pipeline (started 2026-12-20 02:51, branch `feat/phase-2-data`)
 
 ## Questions
 
