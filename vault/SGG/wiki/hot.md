@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T02:00+01:00
+updated: 2026-12-20T02:02+01:00
 tags:
   - meta
   - hot-cache
@@ -44,8 +44,8 @@ code is in `legacy/`.
 
 ## Active Threads
 
-- Next: Phase 1, box structures and pure-PyTorch rotated ops (IoU, NMS, RoIAlignRotated, le90),
-  checked against fixtures from the legacy MMCV environment.
+- **In progress (since 2026-12-20 02:02 +0100):** [[Phase 1 Structures and ops]] on branch
+  `feat/phase-1-structures-ops`. Rotated IoU is checked against shapely, and RoI align against torchvision.
 - [[STAR Source Discrepancies]]: the project page's RPCM margins, the toolkit method
   count, and HOD-Net HBB 53.7 vs 53.2.
 - Possible next step: check the method count against the predictor code in the repo.

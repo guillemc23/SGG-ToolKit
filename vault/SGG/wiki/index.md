@@ -3,7 +3,7 @@ type: meta
 title: Wiki Index
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T02:00+01:00
+updated: 2026-12-20T02:02+01:00
 tags:
   - meta
   - index
@@ -50,6 +50,7 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/decisions/ADR-0005 Typer for command-line interfaces|ADR-0005]]: Typer for every CLI
 - Changelogs
   - [[wiki/engineering/changes/Phase 0 Rules and restructure|Phase 0]]: rules, tooling, restructure (2026-12-20)
+  - [[wiki/engineering/changes/Phase 1 Structures and ops|Phase 1]]: box structures and pure-PyTorch ops (in progress, started 2026-12-20 02:02)
 
 ## Questions
 

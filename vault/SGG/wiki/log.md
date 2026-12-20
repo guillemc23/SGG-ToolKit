@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T02:00+01:00
+updated: 2026-12-20T02:02+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,13 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 02:02 +0100] engineering | Phase 1 started: structures and ops
+
+- Operation: `eng-phase-1-start`, on branch `feat/phase-1-structures-ops` (from `gui-dev` at
+  `1595f0e`).
+- Recorded the plan, conventions and verification strategy in
+  [[Phase 1 Structures and ops]].
 
 ## [2026-12-20 02:00 +0100] engineering | License, Typer rule and vault timestamps
 
