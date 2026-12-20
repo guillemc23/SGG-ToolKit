@@ -8,7 +8,8 @@ the ones most often broken are repeated here.
 
 - **uv only.** Use `uv add` / `uv add --dev` / `uv remove` and `uv run <cmd>`. Never use `pip install`.
 - **No OpenMMLab or compiled extensions.** Never import `mmcv`, `mmdet`, `mmrotate` or `apex`, and
-  never add C++/CUDA builds. Use `torch` / `torchvision`.
+  never add C++/CUDA builds. Use `torch` / `torchvision`. Only `scripts/legacy/` may import
+  `mmcv`, to dump parity fixtures from `.venv-legacy`.
 - **Type everything.** Every function and method, private ones included, annotates all of its
   parameters and its return type (`-> None` too).
 - **Docstring everything.** Every module, class, function and method gets a Google-style docstring

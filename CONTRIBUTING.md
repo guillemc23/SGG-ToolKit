@@ -22,6 +22,10 @@ uv run pre-commit install --hook-type pre-commit --hook-type commit-msg
   in the commit body.
 - The following are **forbidden**: MMCV, MMDetection, MMRotate (and other `mm*` packages), apex,
   and custom C++/CUDA extensions that need compiling.
+- **One exception:** `scripts/legacy/` may import `mmcv` to dump parity fixtures. It runs only in
+  the separate `.venv-legacy` environment (`scripts/legacy/setup_env.sh`, Python 3.10, torch 1.12,
+  mmcv-full 1.6.0). It is never a dependency of eosgg, and the eosgg tests only read the
+  fixtures it writes to `tests/fixtures/`.
 
 ## Layout
 
