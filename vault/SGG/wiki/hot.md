@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T03:12+01:00
+updated: 2026-12-20T03:11+01:00
 tags:
   - meta
   - hot-cache

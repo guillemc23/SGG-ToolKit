@@ -3,7 +3,7 @@ type: engineering
 title: "Phase 2 Data"
 status: developing
 created: 2026-12-20T02:51+01:00
-updated: 2026-12-20T03:12+01:00
+updated: 2026-12-20T03:11+01:00
 tags:
   - engineering
   - changelog
@@ -128,9 +128,9 @@ addition in [[eosgg.ops.obb]].
 | `9757da7` | 2026-12-20 03:03 +0100 | chore: ignore processed data outputs |
 | `c164cb0` | 2026-12-20 03:08 +0100 | perf: parallelise tile export and use fast png compression |
 | `30f242e` | 2026-12-20 03:08 +0100 | docs: document star data preparation in readme |
-| `901460f` | 2026-12-20 03:10 +0100 | docs: record phase 2 data modules, results and findings in vault |
-| `de4d2e5` | 2026-12-20 03:11 +0100 | docs: format readme code example with ruff |
-| `a1c96e5` | 2026-12-20 03:12 +0100 | fix: spawn tile export workers instead of forking |
+| `901460f` | 2026-12-20 03:09 +0100 | docs: record phase 2 data modules, results and findings in vault |
+| `f4235ad` | 2026-12-20 03:09 +0100 | docs: format readme code example with ruff |
+| `a1c96e5` | 2026-12-20 03:10 +0100 | fix: spawn tile export workers instead of forking |
 
 The vault commit that records this table comes after the last hash above.
 
@@ -149,7 +149,7 @@ The vault commit that records this table comes after the last hash above.
 - **Export workers use `spawn`**, not `fork`: forking a process that already runs torch threads
   can deadlock, and Python 3.13 warns about it (`a1c96e5`).
 - **ruff also formats Python blocks in Markdown**, but the pre-commit hook only sees `.py`
-  files. `uv run ruff format --check` caught the README example (`de4d2e5`).
+  files. `uv run ruff format --check` caught the README example (`f4235ad`).
 - **Arbitrary-angle rotation and multi-scale resize** are deferred to Phase 3 (detector
   augmentation).
 

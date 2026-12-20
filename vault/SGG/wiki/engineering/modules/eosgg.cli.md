@@ -3,7 +3,7 @@ type: module
 title: "eosgg.cli"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T03:12+01:00
+updated: 2026-12-20T03:11+01:00
 tags:
   - engineering
   - module
