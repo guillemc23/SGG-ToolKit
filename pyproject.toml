@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Scene graph generation for Earth Observation imagery in plain PyTorch"
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
     "h5py>=3.16.0",
     "numpy>=2.5.5",
@@ -13,6 +13,19 @@ dependencies = [
     "torchvision>=0.29.2",
     "tqdm>=4.70.2",
 ]
+
+[tool.uv.sources]
+torch = [
+  { index = "pytorch-cu132", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchvision = [
+  { index = "pytorch-cu132", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 [build-system]
 requires = ["uv_build>=0.8,<0.14"]
