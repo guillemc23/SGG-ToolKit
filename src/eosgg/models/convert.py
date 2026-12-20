@@ -8,14 +8,22 @@ the matching eosgg module. Tensors are reused, not copied, unless they must be p
 
 import re
 from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
 
 import torch
 
+from eosgg.models.detectors.oriented_rcnn import OrientedRCNN, hodnet_branch
+
 __all__ = [
+    "HODNET_BRANCHES",
     "convert_fpn",
+    "convert_oriented_rcnn",
     "convert_roi_head",
     "convert_rpn_head",
     "convert_swin",
+    "load_hodnet_branch",
+    "load_mmdet_checkpoint",
     "relative_position_index",
     "strip_prefix",
 ]
@@ -197,6 +205,99 @@ def convert_roi_head(
     for key, value in state.items():
         out[key] = value[rows] if key.startswith("bbox_head.fc_cls.") else value
     return out
+
+
+# Key suffixes of the two HOD-Net branches: "" works on full-resolution tiles, "_d2" on
+# downsampled ones.
+HODNET_BRANCHES = ("", "_d2")
+
+
+def convert_oriented_rcnn(
+    state: Mapping[str, torch.Tensor],
+    branch: str = "",
+    class_order: Sequence[int] | None = None,
+) -> dict[str, torch.Tensor]:
+    """Convert one Oriented R-CNN of an mmrotate checkpoint for ``OrientedRCNN``.
+
+    Args:
+        state: Full mmrotate detector state dict.
+        branch: Suffix of the component prefixes, ``""`` for a plain Oriented R-CNN or the
+            first HOD-Net branch, ``"_d2"`` for the second HOD-Net branch.
+        class_order: See :func:`convert_roi_head`.
+
+    Returns:
+        State dict for :class:`eosgg.models.detectors.oriented_rcnn.OrientedRCNN`.
+
+    Raises:
+        KeyError: If a component is missing from ``state``.
+    """
+    converters = {
+        "backbone": convert_swin,
+        "neck": convert_fpn,
+        "rpn_head": convert_rpn_head,
+    }
+    out: dict[str, torch.Tensor] = {}
+    for name, convert in converters.items():
+        part = strip_prefix(state, f"{name}{branch}.")
+        if not part:
+            raise KeyError(f"no '{name}{branch}.' entries in the checkpoint")
+        out.update({f"{name}.{k}": v for k, v in convert(part).items()})
+    roi = strip_prefix(state, f"roi_head{branch}.")
+    if not roi:
+        raise KeyError(f"no 'roi_head{branch}.' entries in the checkpoint")
+    out.update({f"roi_head.{k}": v for k, v in convert_roi_head(roi, class_order).items()})
+    return out
+
+
+def load_mmdet_checkpoint(path: Path) -> tuple[dict[str, torch.Tensor], dict[str, Any]]:
+    """Read an mmdet / mmrotate checkpoint without executing pickled code.
+
+    Args:
+        path: ``.pth`` file with ``state_dict`` and ``meta`` entries.
+
+    Returns:
+        ``(state_dict, meta)``; tensors are memory-mapped from the file.
+    """
+    checkpoint = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    state: dict[str, torch.Tensor] = checkpoint.get("state_dict", checkpoint)
+    meta: dict[str, Any] = checkpoint.get("meta", {})
+    return state, meta
+
+
+def load_hodnet_branch(
+    path: Path,
+    branch: str = "",
+    class_names: Sequence[str] | None = None,
+) -> OrientedRCNN:
+    """Build one HOD-Net branch and load its weights from a published checkpoint.
+
+    Args:
+        path: HOD-Net OBB checkpoint (e.g. ``OBB_swin_L_OBD.pth``).
+        branch: ``""`` or ``"_d2"``, see :data:`HODNET_BRANCHES`.
+        class_names: eosgg class names ``1 .. C`` in order (e.g. ``Vocabulary.classes[1:]``).
+            If given, the classifier is reordered to them by name using the checkpoint's
+            ``meta["CLASSES"]``; otherwise the checkpoint order is kept.
+
+    Returns:
+        The detector in eval mode.
+
+    Raises:
+        ValueError: If ``branch`` is unknown, or if ``class_names`` does not match the
+            checkpoint classes.
+    """
+    if branch not in HODNET_BRANCHES:
+        raise ValueError(f"branch must be one of {HODNET_BRANCHES}, got {branch!r}")
+    state, meta = load_mmdet_checkpoint(path)
+    class_order = None
+    if class_names is not None:
+        checkpoint_classes = list(meta.get("CLASSES", ()))
+        if sorted(checkpoint_classes) != sorted(class_names):
+            raise ValueError("class_names do not match the checkpoint classes")
+        class_order = [checkpoint_classes.index(name) for name in class_names]
+    num_classes = state[f"roi_head{branch}.bbox_head.fc_cls.weight"].shape[0] - 1
+    model = hodnet_branch(num_classes)
+    model.load_state_dict(convert_oriented_rcnn(state, branch, class_order))
+    return model
 
 
 def _unfold_to_cat(channels: int) -> torch.Tensor:
