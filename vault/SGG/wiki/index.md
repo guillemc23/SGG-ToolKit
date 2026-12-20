@@ -3,7 +3,7 @@ type: meta
 title: Wiki Index
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-20
 tags:
   - meta
   - index
@@ -36,6 +36,19 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
 ## Entities
 
 - [[wiki/entities/SGG-ToolKit|SGG-ToolKit]]: the codebase, covering installation, dataset layout and running commands
+
+## Engineering
+
+- [[wiki/engineering/Project Rules|Project Rules]]: uv, ruff, full typing and docstrings, commit convention
+- [[wiki/engineering/Package Architecture|Package Architecture]]: `eosgg` subpackages and data flow
+- [[wiki/engineering/modules/Module Notes|Module Notes]]: per-module notes for ported code
+- Decisions
+  - [[wiki/engineering/decisions/ADR-0001 Fresh src package with legacy reference|ADR-0001]]: fresh `src/eosgg` package, with upstream in `legacy/`
+  - [[wiki/engineering/decisions/ADR-0002 Plain PyTorch without OpenMMLab|ADR-0002]]: no MMCV/MMRotate/apex; pure-PyTorch ops and detector
+  - [[wiki/engineering/decisions/ADR-0003 Python 3.12 modern stack|ADR-0003]]: Python 3.12, current torch and numpy 2
+  - [[wiki/engineering/decisions/ADR-0004 Commit convention and tooling|ADR-0004]]: typed commits, ruff, mypy, pre-commit
+- Changelogs
+  - [[wiki/engineering/changes/Phase 0 Rules and restructure|Phase 0]]: rules, tooling, restructure (2026-12-20)
 
 ## Questions
 

@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-20
 tags:
   - meta
   - log
@@ -14,6 +14,16 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20] engineering | Phase 0: rules, tooling and restructure
+
+- Operation: `eng-phase-0`. Started the `eosgg` package and moved the upstream toolkit to
+  `legacy/`. See [[Phase 0 Rules and restructure]].
+- Created 8 pages: [[Project Rules]], [[Package Architecture]], [[Module Notes]],
+  ADR-0001 to ADR-0004 and the Phase 0 changelog. Updated the index, the overview and the hot
+  cache.
+- The vault is now tracked in git. PDFs and `inbox/` stay local, and `.raw/` and `.obsidian/`
+  are excluded from the whitespace hooks so the content hashes stay intact.
 
 ## [2026-12-19] ingest | STAR paper figures (second pass)
 

@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-20
 tags:
   - meta
   - hot-cache
@@ -15,8 +15,9 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-19: ingested the STAR paper (arXiv v3), the official project page and the
-SGG-ToolKit repo docs (`ingest-star-sgg-toolkit-1`).
+2026-12-20: Phase 0 of the `eosgg` rewrite ([[Phase 0 Rules and restructure]]). Project
+rules are in force, the package skeleton is installed with uv on Python 3.12, and the upstream
+code is in `legacy/`.
 
 ## Key Recent Facts
 
@@ -31,6 +32,9 @@ SGG-ToolKit repo docs (`ingest-star-sgg-toolkit-1`).
 
 ## Recent Changes
 
+- 2026-12-20: added the engineering section: [[Project Rules]], [[Package Architecture]],
+  four ADRs ([[ADR-0002 Plain PyTorch without OpenMMLab]] is the key one) and the Phase 0
+  changelog.
 - 2026-12-19: second pass read all 11 paper figures (`ingest-star-figures-1`). Added the class
   distribution (car 42.4%, top relationship "parked alongside with" 12.3%) and the
   architecture and qualitative findings.
@@ -38,6 +42,8 @@ SGG-ToolKit repo docs (`ingest-star-sgg-toolkit-1`).
 
 ## Active Threads
 
+- Next: Phase 1, box structures and pure-PyTorch rotated ops (IoU, NMS, RoIAlignRotated, le90),
+  checked against fixtures from the legacy MMCV environment.
 - [[STAR Source Discrepancies]]: the project page's RPCM margins, the toolkit method
   count, and HOD-Net HBB 53.7 vs 53.2.
 - Possible next step: check the method count against the predictor code in the repo.

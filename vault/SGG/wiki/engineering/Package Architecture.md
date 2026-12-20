@@ -1,0 +1,57 @@
+---
+type: engineering
+title: "Package Architecture"
+status: developing
+created: 2026-12-20
+updated: 2026-12-20
+tags:
+  - engineering
+  - architecture
+related:
+  - "[[CAC Framework]]"
+  - "[[HOD-Net]]"
+  - "[[PPG Network]]"
+  - "[[RPCM]]"
+  - "[[Project Rules]]"
+---
+
+# Package Architecture
+
+`eosgg` reimplements the [[CAC Framework]] (detection, then pair pruning, then relationship
+prediction) as a plain-PyTorch package with a `src/` layout. The upstream code stays in
+`legacy/` as a read-only reference until every module is ported
+([[ADR-0001 Fresh src package with legacy reference]]).
+
+## Subpackages
+
+| Subpackage | Responsibility | Main legacy source |
+| --- | --- | --- |
+| `eosgg.structures` | `BoxList` container for HBB `(x1, y1, x2, y2)` and OBB `(cx, cy, w, h, θ)` boxes | `maskrcnn_benchmark/structures/` |
+| `eosgg.ops` | IoU, NMS and RoI align for HBB (torchvision) and OBB (pure torch) | `maskrcnn_benchmark/layers/`, `mmcv.ops` |
+| `eosgg.data` | STAR dataset, transforms, large-image patch split and merge | `data/datasets/visual_genome.py`, `img_split_bridge_tools*.py` |
+| `eosgg.models.detectors` | Swin-L + FPN + Oriented R-CNN ([[HOD-Net]]) and a checkpoint converter | `modeling/detector/two_stage_RS_*.py`, `mmrote_RS/` |
+| `eosgg.models.relation` | [[PPG Network]] pair pruning, [[RPCM]], Motifs, IMP, GPS-Net, ... | `modeling/roi_heads/relation_head/` |
+| `eosgg.engine` | Training and inference loops (`torch.amp`, `torchrun` DDP) | `engine/`, `tools/relation_train_net.py` |
+| `eosgg.evaluation` | Detection mAP, SGG R@K / mR@K ([[STAR Evaluation Metrics]]) | `data/datasets/evaluation/vg/` |
+| `eosgg.cli` | Command-line entry points | `tools/`, `Scripts/` |
+
+## Data flow
+
+```mermaid
+flowchart LR
+    img["Large satellite image"] --> patch["eosgg.data<br/>patch split"]
+    patch --> det["eosgg.models.detectors<br/>Swin-L + Oriented R-CNN"]
+    det --> merge["merge + rotated NMS<br/>eosgg.ops"]
+    merge --> boxes["BoxList (OBB/HBB)<br/>eosgg.structures"]
+    boxes --> ppg["eosgg.models.relation<br/>PPG pair pruning"]
+    ppg --> rel["Relation head<br/>(RPCM, Motifs, ...)"]
+    rel --> sg["Scene graph<br/>triplets"]
+    sg --> eval["eosgg.evaluation<br/>R@K, mR@K"]
+```
+
+## Conventions
+
+- Oriented boxes use `(cx, cy, w, h, angle)`, with the angle in radians and the **le90**
+  convention. This matches `version='le90'` in `legacy/configs/RSOBB/STAR_obb_*.py`, which
+  the published checkpoints were trained with.
+- Tensor shapes are documented in every docstring (see [[Project Rules]]).

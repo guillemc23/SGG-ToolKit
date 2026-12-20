@@ -3,7 +3,7 @@ type: overview
 title: Vault Overview
 status: developing
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-20
 tags:
   - overview
 ---
@@ -25,6 +25,7 @@ built around the STAR benchmark and the SGG-ToolKit codebase that this vault sit
 - **Method:** [[CAC Framework]] (HOD-Net, then PPG, then RPCM)
 - **Evaluation:** [[STAR Evaluation Metrics]] and [[STAR Benchmark Results]]
 - **Practical use:** [[SGG-ToolKit]]
+- **Engineering (the `eosgg` rewrite):** [[Project Rules]], [[Package Architecture]], [[Phase 0 Rules and restructure]]
 - **Open issues:** [[STAR Source Discrepancies]]
 
 All current sources come from one author group, so no claim has independent
