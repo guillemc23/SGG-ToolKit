@@ -1,0 +1,34 @@
+# Install with:
+#   uv run pre-commit install --hook-type pre-commit --hook-type commit-msg
+exclude: ^(legacy|\.agents|\.claude)/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+
+  # Local hooks run through uv so they use the exact versions pinned in uv.lock.
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --fix --force-exclude
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+      - id: commit-msg-format
+        name: commit message format
+        entry: uv run python scripts/check_commit_msg.py
+        language: system
+        stages: [commit-msg]
