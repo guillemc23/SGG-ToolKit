@@ -46,8 +46,13 @@ from torch.utils.data import DataLoader
 from eosgg.data.collate import collate_sgg
 from eosgg.data.star import STARTiles
 
-ds = STARTiles(Path("/path/to/STAR"), Path("data/processed/star_sgg.h5"), split="train",
-               skip_empty=True, tile_dir=Path("data/processed/tiles"))
+ds = STARTiles(
+    Path("/path/to/STAR"),
+    Path("data/processed/star_sgg.h5"),
+    split="train",
+    skip_empty=True,
+    tile_dir=Path("data/processed/tiles"),
+)
 batch = next(iter(DataLoader(ds, batch_size=4, collate_fn=collate_sgg)))
 # batch["image"]: (4, 3, 1024, 1024); batch["bbox_xywha"], batch["label"], batch["relation"]: lists
 ```
