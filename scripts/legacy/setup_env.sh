@@ -27,6 +27,10 @@ uv pip install --python "$VENV" "mmcv-full==1.6.0" \
 # which dump_detector_fixtures.py puts on PYTHONPATH to build the reference detector parts.
 uv pip install --python "$VENV" "scipy==1.15.3" "terminaltables==3.1.10" "six==1.17.0" \
     "pycocotools==2.0.11" "matplotlib==3.10.9" "e2cnn==0.2.3"
+# Imported by the legacy relation head (yacs config, k-means in RPCM, shapely in PPG), which
+# dump_relation_fixtures.py runs to build the reference scene graph outputs.
+uv pip install --python "$VENV" "yacs==0.1.8" "scikit-learn==1.5.2" "shapely==2.0.6" \
+    "tqdm==4.67.1" "h5py==3.12.1"
 
 SITE="$VENV/lib/python3.10/site-packages"
 PATCHELF="$VENV/bin/patchelf"
