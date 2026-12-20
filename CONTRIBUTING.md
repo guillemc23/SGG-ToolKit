@@ -51,7 +51,11 @@ Build every CLI with [Typer](https://typer.tiangolo.com/), including dev scripts
 - Declare every argument and option with `typing.Annotated`, for example
   `path: Annotated[Path, typer.Argument(help="...")]`. Do not use the old
   `= typer.Option(...)` default style.
-- The command function's docstring is the help text, so it follows the docstring rules as well.
+- Give the user-facing help as a short `help=` on `@app.command(...)`. The command function still
+  has a full Google-style docstring, which Typer would otherwise print verbatim, `Args:`
+  sections included.
+- Signal failure by raising `typer.Exit(code=...)`, and write errors with
+  `typer.echo(..., err=True)`.
 - Package CLIs live in `eosgg.cli` and are exposed through `[project.scripts]`.
 
 ## Code style
