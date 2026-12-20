@@ -70,6 +70,11 @@ warn_unused_ignores = true
 no_implicit_optional = true
 strict_equality = true
 
+[[tool.mypy.overrides]]
+# torchvision ships no type information (no py.typed); treat it as untyped.
+module = ["torchvision", "torchvision.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --import-mode=importlib"
