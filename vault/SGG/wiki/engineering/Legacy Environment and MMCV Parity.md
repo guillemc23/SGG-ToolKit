@@ -3,7 +3,7 @@ type: engineering
 title: "Legacy Environment and MMCV Parity"
 status: evergreen
 created: 2026-12-20T02:45+01:00
-updated: 2026-12-20T02:45+01:00
+updated: 2026-12-20T13:58+01:00
 tags:
   - engineering
   - testing
@@ -11,6 +11,7 @@ tags:
   - phase-1
 related:
   - "[[Phase 1 Structures and ops]]"
+  - "[[Phase 3 Detector]]"
   - "[[ADR-0002 Plain PyTorch without OpenMMLab]]"
   - "[[ADR-0006 Box coordinate and angle conventions]]"
 ---
@@ -113,6 +114,29 @@ as on CPU. Timings on an RTX PRO 5000 Blackwell (laptop) with torch 2.16 + cu132
 | `box_iou_rotated` 3000×3000 | 0.005 s | 0.60 s |
 | `nms_rotated` 3000 boxes | 0.006 s | 0.42 s |
 | `roi_align_rotated` 1,024 RoIs, C=256, 7×7 | 0.018 s | 0.46 s |
+
+## Detector fixtures (Phase 3, 2026-12-20 03:32–04:19 +0100)
+
+`scripts/legacy/dump_detector_fixtures.py` (Typer) builds mmdet / mmrotate parts in the
+legacy environment and records their outputs. Run it with
+`PYTHONPATH=legacy/mmdetection_RS:legacy/mmrote_RS`. `setup_env.sh` now also installs what
+mmdet and mmrotate import: scipy, terminaltables, six, pycocotools, matplotlib and e2cnn.
+
+- **Stubs.** The legacy detector modules import `maskrcnn_benchmark` (compiled extensions)
+  and `mmrotate.apis`. The script registers empty stand-ins for them, then loads
+  `two_stage_RS_multi_12.py` by path.
+- **mmdet quirks.** mmdet's Swin `train()` returns `None`, so `.eval()` cannot be chained.
+  Head test configs must be `ConfigDict`s, because they are read as attributes.
+
+| Command | Output | Contents |
+| --- | --- | --- |
+| `components` | `tests/fixtures/detector_parity_v1.pt` (1.0 MB, committed) | tiny random Swin, FPN, RPN and RoI head from the legacy config (embed 8, FPN 16, FC 32, 5 classes), both coders, anchors. fp16 weights; large tensors are stored as 2048 fixed samples |
+| `checkpoint` | `data/processed/hodnet_branch_parity_v1.pt` (git-ignored) | branch 0 of the real checkpoint on a 512 px crop of test image 0717: FPN features, proposals, detections |
+| `hodnet` | `data/processed/hodnet_parity_v1.pt` (git-ignored) | the legacy `simple_test` on the whole of image 0717 (3764×3448): 856 detections and their logits; 4 min on CPU |
+
+Results are in [[Phase 3 Detector]] and [[eosgg.models.detectors]]. The two real-weight tests
+(`tests/models/test_hodnet_checkpoint.py`) need `EOSGG_HODNET_WEIGHTS`, and the pyramid test
+also needs `EOSGG_STAR_ROOT`. They skip in CI.
 
 ## How to regenerate
 

@@ -3,7 +3,7 @@ type: module
 title: "eosgg.cli"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T03:11+01:00
+updated: 2026-12-20T13:58+01:00
 tags:
   - engineering
   - module
@@ -13,12 +13,14 @@ related:
   - "[[ADR-0005 Typer for command-line interfaces]]"
   - "[[eosgg.data.star]]"
   - "[[Phase 2 Data]]"
+  - "[[Phase 3 Detector]]"
+  - "[[eosgg.models.convert]]"
 ---
 
 # `eosgg.cli`
 
-**Files:** `src/eosgg/cli/main.py`, `src/eosgg/cli/data.py` · **Added:** `ecc7a79` (2026-12-20
-03:02 +0100) · **Tests:** `tests/cli/test_data_cli.py`
+**Files:** `src/eosgg/cli/main.py`, `src/eosgg/cli/data.py`, `src/eosgg/cli/detector.py` · **Added:** `ecc7a79` (2026-12-20
+03:02 +0100) · **Tests:** `tests/cli/test_data_cli.py`, `tests/cli/test_detector_cli.py`
 
 The `eosgg` console script (`[project.scripts] eosgg = "eosgg.cli.main:app"`), a Typer app
 ([[ADR-0005 Typer for command-line interfaces]]). Typer moved from the dev group to the runtime
@@ -38,3 +40,22 @@ uv run eosgg data prepare-tiles /mnt/d/star/STAR/STAR data/processed/star_sgg.h5
 repeated `--split`, `--size`, `--gap`, `--img-rate-thr`, `--skip-empty`, `--workers`,
 `--compress-level` and `--overwrite`. `data/processed/` is
 git-ignored.
+
+## Detector commands (Phase 3, 2026-12-20 04:19 +0100, `f8fccfd`)
+
+```bash
+uv run eosgg detector convert /mnt/d/star/weights/OBB_swin_L_OBD.pth \
+    checkpoints/hodnet_obb_swin_l.pt --annotations data/processed/star_sgg.h5   # 24 s, 2.14 GB
+uv run eosgg detector predict checkpoints/hodnet_obb_swin_l.pt image1.png image2.png \
+    --output outputs/detections --device cuda --score-thr 0.05 [--tf32]
+```
+
+- `convert` writes both HOD-Net branches in the eosgg format ([[eosgg.models.convert]]). With
+  `--annotations`, the classifier follows that cache's class order, and conversion fails if the
+  names differ.
+- `predict` accepts eosgg or mmrotate checkpoints and writes `<output>/<stem>.pt` per image
+  (`boxes` `(N, 5)` le90, `scores`, `labels` from 1, `class_logits` `(N, C + 1)` background
+  first, `classes`).
+- `--tf32` (added 2026-12-20 13:54 +0100, `880f1a5`) allows TF32 for convolutions and
+  matmuls. It is off by default because it shifts scores by about 1e-3 and can add or drop
+  detections at the score threshold. The command restores the previous setting when it ends.

@@ -7,10 +7,11 @@ candidate object pairs and predicts the relationships between them, producing a 
 `<subject, relationship, object>` triplets. It targets the
 [STAR](https://linlin-dev.github.io/project/STAR.html) benchmark first.
 
-> **Status: data pipeline (Phase 2).** Box structures, pure-PyTorch rotated ops (verified
-> against MMCV) and torchgeo-compatible STAR datasets are in place. Models are being ported from
-> the upstream toolkit in `legacy/` one module at a time, without MMCV, MMDetection, MMRotate,
-> apex or custom CUDA extensions.
+> **Status: oriented detector (Phase 3).** Box structures, pure-PyTorch rotated ops (verified
+> against MMCV), torchgeo-compatible STAR datasets and HOD-Net inference (which reproduces the
+> upstream detections from the published weights) are in place. The remaining models are being
+> ported from the upstream toolkit in `legacy/` one module at a time, without MMCV, MMDetection,
+> MMRotate, apex or custom CUDA extensions.
 
 ## Installation
 
@@ -55,6 +56,33 @@ ds = STARTiles(
 )
 batch = next(iter(DataLoader(ds, batch_size=4, collate_fn=collate_sgg)))
 # batch["image"]: (4, 3, 1024, 1024); batch["bbox_xywha"], batch["label"], batch["relation"]: lists
+```
+
+## Object detection
+
+The STAR toolkit's HOD-Net detector (Swin-L + Oriented R-CNN, two branches over an image
+pyramid) runs from its published mmrotate checkpoint, either directly or after a one-off
+conversion:
+
+```bash
+# Convert once (about 30 s): both branches, classes in the eosgg vocabulary order
+uv run eosgg detector convert /path/to/OBB_swin_L_OBD.pth checkpoints/hodnet_obb_swin_l.pt \
+    --annotations data/processed/star_sgg.h5
+# Detect: one <image stem>.pt per image with le90 boxes, scores, labels and class logits
+uv run eosgg detector predict checkpoints/hodnet_obb_swin_l.pt /path/to/image.png \
+    --output outputs/detections
+```
+
+A 3764×3448 image takes about 18 s on a recent GPU (11 s with `--tf32`, which is slightly less
+exact). From Python:
+
+```python
+from pathlib import Path
+
+from eosgg.models.convert import load_hodnet
+
+model = load_hodnet(Path("checkpoints/hodnet_obb_swin_l.pt")).cuda()
+det = model.detect(image)  # image: (3, H, W) RGB, 0-255; det.boxes: (N, 5) le90, labels from 1
 ```
 
 ## Development

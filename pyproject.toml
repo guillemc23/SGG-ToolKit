@@ -99,7 +99,7 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # Only imported by scripts/legacy/, which runs in the separate legacy environment.
-module = ["mmcv", "mmcv.*", "cv2"]
+module = ["mmcv", "mmcv.*", "mmdet", "mmdet.*", "mmrotate", "mmrotate.*", "cv2"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

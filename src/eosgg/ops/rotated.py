@@ -30,6 +30,11 @@ IoUMode = Literal["iou", "iof"]
 DEFAULT_CHUNK_PAIRS: int = 1 << 18
 
 
+# Tolerances of the polygon clipping, see _edge_intersections and _points_in_rectangle.
+_SEGMENT_EPS = 1e-5
+_INSIDE_EPS = 1e-5
+
+
 def box_iou_rotated(
     boxes1: torch.Tensor,
     boxes2: torch.Tensor,
@@ -264,7 +269,7 @@ def _pair_intersection(
         chunk_pairs: Maximum number of pairs clipped at once.
 
     Returns:
-        Intersection areas of shape ``(P,)``.
+        Intersection areas of shape ``(P,)``, at most the area of the smaller box of each pair.
     """
     if boxes1.shape[0] == 0:
         return boxes1.new_zeros(0)
@@ -281,7 +286,10 @@ def _pair_intersection(
         )
         for start in range(0, boxes1.shape[0], chunk_pairs)
     ]
-    return torch.cat(parts)
+    # The clipping tolerances can overshoot by ~1e-5 of the box size, which is not negligible
+    # next to a degenerate (zero-width) box; an intersection never exceeds the smaller box.
+    smaller = (boxes1[:, 2] * boxes1[:, 3]).minimum(boxes2[:, 2] * boxes2[:, 3])
+    return torch.cat(parts).minimum(smaller)
 
 
 def _clip_intersection_area(corners1: torch.Tensor, corners2: torch.Tensor) -> torch.Tensor:
@@ -332,7 +340,10 @@ def _edge_intersections(
     safe = torch.where(non_parallel, denom, torch.ones_like(denom))
     t = _cross(offset, dir2) / safe
     u = _cross(offset, dir1) / safe
-    valid = non_parallel & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1)
+    # Accept crossings just past a segment end: with nearly coincident edges (near-duplicate
+    # boxes) float32 rounding pushes true polygon vertices to t or u = 1 + 1e-7.
+    lo, hi = -_SEGMENT_EPS, 1 + _SEGMENT_EPS
+    valid = non_parallel & (t >= lo) & (t <= hi) & (u >= lo) & (u <= hi)
     points = start1 + t[..., None] * dir1
     return points.flatten(1, 2), valid.flatten(1, 2)
 
@@ -355,8 +366,11 @@ def _points_in_rectangle(points: torch.Tensor, corners: torch.Tensor) -> torch.T
     proj_ad = (rel * edge_ad).sum(-1)
     len_ab = (edge_ab * edge_ab).sum(-1)
     len_ad = (edge_ad * edge_ad).sum(-1)
-    tol_ab = 1e-6 * len_ab + 1e-12
-    tol_ad = 1e-6 * len_ad + 1e-12
+    # Distance tolerance relative to the rectangle size (not to each side): a corner of a
+    # near-duplicate box can lie 1e-5 px outside a thin side due to float32 rounding.
+    tol = _INSIDE_EPS * (len_ab.sqrt() + len_ad.sqrt()) + 1e-12
+    tol_ab = tol * len_ab.sqrt()
+    tol_ad = tol * len_ad.sqrt()
     return (
         (proj_ab >= -tol_ab)
         & (proj_ab <= len_ab + tol_ab)

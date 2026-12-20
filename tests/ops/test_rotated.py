@@ -170,3 +170,41 @@ def test_batched_nms_equals_per_class_nms() -> None:
         members = torch.nonzero(idxs == c).flatten()
         expected |= set(members[nms_rotated(boxes[members], scores[members], 0.3)].tolist())
     assert keep == expected
+
+
+def test_near_duplicate_boxes_have_iou_one() -> None:
+    # A thin box and a copy perturbed at float32 noise level. mmcv 1.6 returns 0.67 here and
+    # the first eosgg version returned 0.33: true polygon vertices fell just outside the
+    # clipping tolerances.
+    a = torch.tensor([[148.876984, 230.466537, 98.2224731, 5.96221924, 0.0594724081]])
+    b = torch.tensor([[148.876984, 230.466537, 98.2224731, 5.96223116, 0.0594723225]])
+    assert box_iou_rotated(a, b).item() == pytest.approx(1.0, abs=1e-5)
+
+    gen = torch.Generator().manual_seed(0)
+    n = 3000
+    x = torch.cat(
+        [
+            torch.rand(n, 2, generator=gen) * 500,
+            torch.rand(n, 1, generator=gen) * 100 + 1,
+            torch.rand(n, 1, generator=gen) * 20 + 1,
+            (torch.rand(n, 1, generator=gen) - 0.5) * 3.1,
+        ],
+        dim=1,
+    )
+    y = x.clone()
+    y[:, 2:4] *= 1 + torch.randn(n, 2, generator=gen) * 1e-6
+    y[:, 4] += torch.randn(n, generator=gen) * 1e-6
+    y[:, :2] += torch.randn(n, 2, generator=gen) * 1e-5
+    ious = box_iou_rotated(x, y, aligned=True)
+    assert ious.min().item() > 0.9999
+    assert ious.max().item() <= 1.0
+
+
+def test_degenerate_box_never_suppresses_or_is_suppressed() -> None:
+    # A zero-height detection (the coder can produce them) has no area: IoU 0 with everything.
+    line = torch.tensor([[1117.96, 1077.99, 4541.77, 0.0, 0.912]])
+    small = torch.tensor([[1117.96, 1077.99, 6.0, 4.0, 0.912]])
+    assert box_iou_rotated(line, small).item() == 0.0
+    boxes = torch.cat([small, line])
+    keep = batched_nms_rotated(boxes, torch.tensor([0.9, 0.3]), torch.tensor([4, 4]), 0.1)
+    assert keep.tolist() == [0, 1]

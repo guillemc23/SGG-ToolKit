@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T03:28+01:00
+updated: 2026-12-20T13:58+01:00
 tags:
   - meta
   - hot-cache
@@ -15,9 +15,11 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-20 03:09 +0100: [[Phase 2 Data]] is implemented on `feat/phase-2-data`, stacked on Phase 1
-(PR #1). STAR is available as torchgeo `NonGeoDataset`s (`STAR`, `STARTiles`), built from the VG
-JSONs with the official split ([[ADR-0007 STAR annotation source and split]]). 185 tests pass.
+2026-12-20 13:58 +0100: [[Phase 3 Detector]] is implemented on `feat/phase-3-detector`
+(inference only). The published HOD-Net weights load into a plain-PyTorch port
+([[ADR-0008 Detector port and checkpoint conversion]]) and reproduce the legacy detections on a
+whole STAR test image (856 = 856, scores within 1.5e-5). 231 tests pass, plus 2 local-only
+real-weight tests.
 
 ## Key Recent Facts
 
@@ -32,6 +34,10 @@ JSONs with the official split ([[ADR-0007 STAR annotation source and split]]). 1
 
 ## Recent Changes
 
+- 2026-12-20 13:58 +0100: Phase 3 done: [[eosgg.models.backbones]], [[eosgg.models.necks]],
+  [[eosgg.models.detectors]], [[eosgg.models.convert]], `eosgg detector convert/predict`. Found
+  and fixed two rotated-IoU bugs (MMCV shares the near-duplicate one). TF32 is opt-in because it
+  shifts scores enough to change detections at the threshold.
 - 2026-12-20 03:22 +0100: GitHub Actions CI added (ruff, mypy, pytest, and commit messages on every PR); 03:25 setup-uv pinned to v10.4.2, CI green on PR #3. Phase 3
   (detector) is started on `feat/phase-3-detector`.
 - 2026-12-20 03:09 +0100: Phase 2 done. Key finding: only 83.3% of val relations fit in a 1024 px tile, so Phase
@@ -54,9 +60,12 @@ JSONs with the official split ([[ADR-0007 STAR annotation source and split]]). 1
 
 ## Active Threads
 
-- Next: the user reviews PR #1 (Phase 1 → `gui-dev`) and the Phase 2 PR (→ Phase 1
-  branch). Then Phase 3: the oriented detector (Swin-L + Oriented R-CNN, weight converter for
-  `/mnt/d/star/weights/OBB_swin_L_OBD.pth`), using the lessons in [[Reference oriented-det]].
+- Next: the user reviews the Phase 3 PR (→ `gui-dev`). Then Phase 4: [[PPG Network]] pair
+  pruning and [[RPCM]] on top of HOD-Net detections, with a whole-image relation path (only
+  83.3% of val relations fit in one tile). Detector training (assigners, losses, rotation
+  augmentation) comes with the engine.
+- Converted weights: `checkpoints/hodnet_obb_swin_l.pt` (git-ignored, from
+  `/mnt/d/star/weights/OBB_swin_L_OBD.pth`).
 - Dataset: `/mnt/d/star`; cache via `eosgg data prepare-annotations`.
 - [[STAR Source Discrepancies]]: the project page's RPCM margins, the toolkit method
   count, and HOD-Net HBB 53.7 vs 53.2.

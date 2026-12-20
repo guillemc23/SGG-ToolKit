@@ -3,7 +3,7 @@ type: module
 title: "eosgg.ops.rotated"
 status: stable
 created: 2026-12-20T02:11+01:00
-updated: 2026-12-20T02:45+01:00
+updated: 2026-12-20T13:58+01:00
 tags:
   - engineering
   - module
@@ -14,6 +14,7 @@ related:
   - "[[eosgg.ops.obb]]"
   - "[[STAR Evaluation Metrics]]"
   - "[[Phase 1 Structures and ops]]"
+  - "[[Phase 3 Detector]]"
 ---
 
 # `eosgg.ops.rotated`
@@ -77,6 +78,22 @@ and per-class NMS keep lists identical at 4 thresholds. CUDA gives the same resu
 Note: MMCV's `nms_rotated(labels=...)` ignores the labels, and its CPU kernel uses `>=` while
 its CUDA kernel uses `>`. `batched_nms_rotated` reproduces mmrotate's per-class offset trick
 and uses `>` everywhere.
+
+## Robustness fixes (Phase 3)
+
+The detector port exercised the IoU on real proposals and exposed two bugs:
+
+- **Near-duplicate boxes (2026-12-20 03:42 +0100, `a5d554d`).** Two float32 boxes a few 1e-5
+  px apart got an IoU of 0.33, because edge crossings and inside tests with exact comparisons
+  dropped vertices. Crossings are now accepted with `t, u` in `[−1e-5, 1 + 1e-5]`, and the
+  inside test tolerates a distance of `1e-5 · (|ab| + |ad|)`. MMCV 1.6 has the same flaw: it
+  gives 0.67 on the regression pair, and 213 of 3000 random near-duplicate pairs fall below
+  0.999. eosgg now gets every pair above 0.9999.
+- **Zero-area boxes (2026-12-20 04:19 +0100, `08b558b`).** With those tolerances, a
+  zero-height box got a phantom intersection with its neighbours. Inside NMS that suppressed
+  one legacy detection on test image 0717. `_pair_intersection` now caps every intersection at
+  the smaller box's area, in the pairwise, aligned and NMS paths, so a degenerate box never
+  overlaps anything.
 
 ## Open points
 

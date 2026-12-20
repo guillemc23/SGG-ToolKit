@@ -3,7 +3,7 @@ type: engineering
 title: "Reference oriented-det"
 status: developing
 created: 2026-12-20T02:45+01:00
-updated: 2026-12-20T02:45+01:00
+updated: 2026-12-20T13:58+01:00
 tags:
   - engineering
   - reference
@@ -55,6 +55,19 @@ problems we will hit. This note lists them by eosgg phase.
 - **RoI target matching uses rotated IoU**, not the HBB IoU of the enclosing boxes.
 - Its checkpoints are its own trained weights, not MMRotate conversions, so eosgg still needs
   the planned `convert_weights` CLI for the HOD-Net checkpoints.
+
+### Status after Phase 3 (2026-12-20 13:58 +0100)
+
+| Finding | eosgg |
+| --- | --- |
+| torchvision Swin `features` + per-stage LayerNorm | **applied** in [[eosgg.models.backbones]], plus mmdet's always-shift behaviour, which oriented-det does not need because it trains its own weights |
+| torchvision FPN + `LastLevelMaxPool` | **applied** in [[eosgg.models.necks]] |
+| RoIAlign on the first 4 FPN levels | **applied** in [[eosgg.models.detectors]] |
+| Converter for MMRotate checkpoints | **done**: [[eosgg.models.convert]] and `eosgg detector convert` |
+| No weight decay on the relative-position tables, norms and biases | deferred to training (engine phase) |
+| Smooth L1 in delta space with `avg_factor`; unfiltered training proposals; rotated-IoU RoI matching | deferred to training |
+| Diagonal flip keeps θ; `filter_border` on rotation | flip done in Phase 2; rotation deferred to training |
+| `finest_scale` | oriented-det defaults to 56; HOD-Net was trained with **16**, which eosgg keeps |
 
 ## Not adopted
 
