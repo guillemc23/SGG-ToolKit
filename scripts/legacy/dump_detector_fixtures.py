@@ -21,6 +21,7 @@ Usage::
 """
 
 import io
+import math
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -308,6 +309,61 @@ def pixels_to_input(pixels: torch.Tensor) -> torch.Tensor:
     return (up.float() - 128.0) / 32.0
 
 
+def _dump_coders(out: dict[str, Any], gen: torch.Generator) -> None:
+    """Store encode / decode references of the two Oriented R-CNN box coders.
+
+    Args:
+        out: Fixture dictionary.
+        gen: Random generator.
+    """
+    from mmrotate.core.bbox.coder import DeltaXYWHAOBBoxCoder, MidpointOffsetCoder
+
+    n = 256
+    centre = torch.rand(n, 2, generator=gen) * 500
+    size = torch.rand(n, 2, generator=gen) * 120 + 4
+    anchors = torch.cat([centre - size / 2, centre + size / 2], dim=1)
+    wh = torch.rand(n, 2, generator=gen) * 150 + 2
+    angle = (torch.rand(n, generator=gen) - 0.5) * math.pi
+    boxes = torch.cat(
+        [
+            centre + torch.randn(n, 2, generator=gen) * 10,
+            wh.max(1, keepdim=True)[0],
+            wh.min(1, keepdim=True)[0],
+            angle[:, None],
+        ],
+        dim=1,
+    )
+    boxes[:8, 4] = torch.tensor([0.0, -math.pi / 2, math.pi / 4, -math.pi / 4] * 2)
+    boxes[8:12, 3] = boxes[8:12, 2]  # squares
+    rpn = MidpointOffsetCoder(
+        angle_range="le90", target_means=[0.0] * 6, target_stds=[1.0, 1.0, 1.0, 1.0, 0.5, 0.5]
+    )
+    deltas6 = torch.randn(n, 6, generator=gen) * 0.5
+    deltas6[:4] *= 20  # exercise the clamps
+    out["coder/anchors"] = anchors
+    out["coder/boxes"] = boxes
+    out["coder/midpoint/encoded"] = rpn.encode(anchors, boxes)
+    out["coder/midpoint/deltas"] = deltas6
+    out["coder/midpoint/decoded"] = rpn.decode(anchors, deltas6)
+
+    roi = DeltaXYWHAOBBoxCoder(
+        angle_range="le90",
+        norm_factor=None,
+        edge_swap=True,
+        proj_xy=True,
+        target_means=(0.0,) * 5,
+        target_stds=(0.1, 0.1, 0.2, 0.2, 0.1),
+    )
+    proposals = boxes.flip(0).clone()
+    deltas5 = torch.randn(n, 5, generator=gen)
+    deltas5[:4] *= 20
+    out["coder/proposals"] = proposals
+    out["coder/xywha/encoded"] = roi.encode(proposals, boxes)
+    out["coder/xywha/deltas"] = deltas5
+    out["coder/xywha/decoded"] = roi.decode(proposals, deltas5)
+    out["coder/xywha/decoded_clamped"] = roi.decode(proposals, deltas5, max_shape=(300, 400))
+
+
 @app.command(help="Dump tiny random-weight component fixtures (small, committed).")
 def components(
     output: Annotated[Path, typer.Option(help="Fixture file to write.")] = (
@@ -391,6 +447,7 @@ def components(
         for i, (b, lab) in enumerate(zip(det_bboxes, det_labels, strict=True)):
             out[f"roi/dets{i}"] = b
             out[f"roi/labels{i}"] = lab
+    _dump_coders(out, gen)
     output.parent.mkdir(parents=True, exist_ok=True)
     torch.save(out, output)
     typer.echo(f"wrote {len(out)} entries to {output} ({output.stat().st_size / 1e6:.2f} MB)")
