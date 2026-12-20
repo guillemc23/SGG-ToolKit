@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T03:28+01:00
+updated: 2026-12-20T13:58+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,24 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 13:58 +0100] engineering | Phase 3 implemented: HOD-Net detector in plain PyTorch
+
+- Operation: `eng-phase-3-done`, on branch `feat/phase-3-detector`, rebased at 13:57 onto
+  `gui-dev` after the CI merge (PR #3).
+- Added [[eosgg.models.backbones]] (Swin-L on torchvision blocks), [[eosgg.models.necks]]
+  (FPN), [[eosgg.models.detectors]] (oriented RPN, RoI head, Oriented R-CNN, HOD-Net
+  multi-scale inference), [[eosgg.models.convert]] (mmrotate checkpoints), and the
+  `eosgg detector convert` / `predict` commands in [[eosgg.cli]]. Decision:
+  [[ADR-0008 Detector port and checkpoint conversion]].
+- Parity: the tiny random parts match mmdet / mmrotate exactly in order. Whole test image
+  0717 with the real weights gives the same 856 detections as the legacy `simple_test`, with
+  scores within 1.5e-5. That holds both in the test and through the CLI on the converted
+  checkpoint. 18 s per image on the GPU (11 s with `--tf32`), against 4 min for legacy on CPU.
+- Fixed two [[eosgg.ops.rotated]] bugs found by the port (near-duplicate and zero-area
+  boxes). MMCV has the first one too.
+- Recorded the detector fixtures in [[Legacy Environment and MMCV Parity]] and the status of
+  the [[Reference oriented-det]] findings. Training is deferred. Details: [[Phase 3 Detector]].
 
 ## [2026-12-20 03:28 +0100] engineering | CI fix: pin setup-uv release
 
@@ -28,6 +46,12 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent 
 - Added a CI workflow: ruff, mypy and pytest on the locked environment for every pull request,
   plus a check that every commit message in the PR follows the convention. See
   [[Project Rules]].
+
+## [2026-12-20 03:20 +0100] engineering | Phase 3 started: oriented detector
+
+- Operation: `eng-phase-3-start`, on branch `feat/phase-3-detector` (from `gui-dev`).
+- Read the HOD-Net config, checkpoint (two Oriented R-CNN branches, 534 M parameters) and the
+  legacy multi-scale `simple_test`; mapped the [[Reference oriented-det]] findings to it.
 
 ## [2026-12-20 03:09 +0100] engineering | Phase 2 implemented: torchgeo-compatible STAR data
 

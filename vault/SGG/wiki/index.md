@@ -3,7 +3,7 @@ type: meta
 title: Wiki Index
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T03:09+01:00
+updated: 2026-12-20T13:58+01:00
 tags:
   - meta
   - index
@@ -46,6 +46,7 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
 - [[wiki/engineering/modules/Module Notes|Module Notes]]: per-module notes for ported code
   - [[wiki/engineering/modules/eosgg.ops.obb|eosgg.ops.obb]], [[wiki/engineering/modules/eosgg.ops.hbb|eosgg.ops.hbb]], [[wiki/engineering/modules/eosgg.ops.rotated|eosgg.ops.rotated]], [[wiki/engineering/modules/eosgg.ops.roi_align_rotated|eosgg.ops.roi_align_rotated]], [[wiki/engineering/modules/eosgg.structures.box_list|eosgg.structures.box_list]]
   - [[wiki/engineering/modules/eosgg.data.star_annotations|eosgg.data.star_annotations]], [[wiki/engineering/modules/eosgg.data.tiling|eosgg.data.tiling]], [[wiki/engineering/modules/eosgg.data.star|eosgg.data.star]], [[wiki/engineering/modules/eosgg.data.transforms|eosgg.data.transforms]], [[wiki/engineering/modules/eosgg.data.collate|eosgg.data.collate]], [[wiki/engineering/modules/eosgg.cli|eosgg.cli]]
+  - [[wiki/engineering/modules/eosgg.models.backbones|eosgg.models.backbones]], [[wiki/engineering/modules/eosgg.models.necks|eosgg.models.necks]], [[wiki/engineering/modules/eosgg.models.detectors|eosgg.models.detectors]], [[wiki/engineering/modules/eosgg.models.convert|eosgg.models.convert]]
 - Decisions
   - [[wiki/engineering/decisions/ADR-0001 Fresh src package with legacy reference|ADR-0001]]: fresh `src/eosgg` package, with upstream in `legacy/`
   - [[wiki/engineering/decisions/ADR-0002 Plain PyTorch without OpenMMLab|ADR-0002]]: no MMCV/MMRotate/apex; pure-PyTorch ops and detector
@@ -54,10 +55,12 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/decisions/ADR-0005 Typer for command-line interfaces|ADR-0005]]: Typer for every CLI
   - [[wiki/engineering/decisions/ADR-0006 Box coordinate and angle conventions|ADR-0006]]: continuous coordinates, le90 OBBs, rotation sense
   - [[wiki/engineering/decisions/ADR-0007 STAR annotation source and split|ADR-0007]]: VG JSONs as source, official folder split, min-area OBBs
+  - [[wiki/engineering/decisions/ADR-0008 Detector port and checkpoint conversion|ADR-0008]]: torchvision-based HOD-Net port, mmrotate checkpoint conversion, background-first labels
 - Changelogs
   - [[wiki/engineering/changes/Phase 0 Rules and restructure|Phase 0]]: rules, tooling, restructure (2026-12-20)
   - [[wiki/engineering/changes/Phase 1 Structures and ops|Phase 1]]: box structures and pure-PyTorch ops (implemented 2026-12-20 02:11, MMCV parity 02:45, branch `feat/phase-1-structures-ops`)
   - [[wiki/engineering/changes/Phase 2 Data|Phase 2]]: torchgeo-compatible STAR data pipeline (started 2026-12-20 02:51, implemented 03:08, branch `feat/phase-2-data`)
+  - [[wiki/engineering/changes/Phase 3 Detector|Phase 3]]: HOD-Net inference in plain PyTorch, checkpoint converter, legacy parity (started 2026-12-20 03:20, implemented 04:19, CLI-checked 13:54, branch `feat/phase-3-detector`)
 
 ## Questions
 

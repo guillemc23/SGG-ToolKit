@@ -3,7 +3,7 @@ type: meta
 title: "Module Notes"
 status: developing
 created: 2026-12-20T01:46+01:00
-updated: 2026-12-20T03:05+01:00
+updated: 2026-12-20T13:58+01:00
 tags:
   - engineering
   - modules
@@ -31,3 +31,7 @@ the legacy source it was ported from, and its parity-test status. See [[Project 
 | [[eosgg.data.transforms]] | 2 | 2026-12-20 02:59 +0100 |
 | [[eosgg.data.collate]] | 2 | 2026-12-20 03:00 +0100 |
 | [[eosgg.cli]] | 2 | 2026-12-20 03:02 +0100 |
+| [[eosgg.models.backbones]] | 3 | 2026-12-20 03:35 +0100 |
+| [[eosgg.models.necks]] | 3 | 2026-12-20 03:37 +0100 |
+| [[eosgg.models.detectors]] | 3 | 2026-12-20 03:42 +0100 |
+| [[eosgg.models.convert]] | 3 | 2026-12-20 03:35 +0100 |
