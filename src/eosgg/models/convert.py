@@ -11,7 +11,13 @@ from collections.abc import Mapping
 
 import torch
 
-__all__ = ["convert_fpn", "convert_swin", "relative_position_index", "strip_prefix"]
+__all__ = [
+    "convert_fpn",
+    "convert_rpn_head",
+    "convert_swin",
+    "relative_position_index",
+    "strip_prefix",
+]
 
 _BLOCK = re.compile(r"stages\.(\d+)\.blocks\.(\d+)\.(.+)")
 _DOWNSAMPLE = re.compile(r"stages\.(\d+)\.downsample\.(norm|reduction)\.(weight|bias)")
@@ -135,6 +141,26 @@ def convert_fpn(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
             raise KeyError(f"unexpected FPN key: {key}")
         out[f"fpn.{names[match[1]]}.{match[2]}.0.{match[3]}"] = value
     return out
+
+
+def convert_rpn_head(state: Mapping[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+    """Convert an mmrotate ``OrientedRPNHead`` state dict for ``OrientedRPNHead``.
+
+    The parameter names (``rpn_conv``, ``rpn_cls``, ``rpn_reg``) and layouts are the same.
+
+    Args:
+        state: mmrotate RPN head state dict, keys without the ``rpn_head.`` prefix.
+
+    Returns:
+        State dict for :class:`eosgg.models.detectors.rpn.OrientedRPNHead`.
+
+    Raises:
+        KeyError: If a key is not part of an oriented RPN head state dict.
+    """
+    for key in state:
+        if re.fullmatch(r"rpn_(conv|cls|reg)\.(weight|bias)", key) is None:
+            raise KeyError(f"unexpected RPN head key: {key}")
+    return dict(state)
 
 
 def _unfold_to_cat(channels: int) -> torch.Tensor:

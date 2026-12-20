@@ -7,7 +7,9 @@ from typing import Any
 import torch
 
 from eosgg.models.backbones import SwinBackbone, SwinConfig
-from eosgg.models.convert import convert_fpn, convert_swin
+from eosgg.models.convert import convert_fpn, convert_rpn_head, convert_swin
+from eosgg.models.detectors.anchors import AnchorGenerator
+from eosgg.models.detectors.rpn import OrientedRPNHead, RPNTestConfig
 from eosgg.models.necks import FPN
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "detector_parity_v1.pt"
@@ -83,3 +85,33 @@ def pyramid() -> list[torch.Tensor]:
     with torch.no_grad():
         levels: list[torch.Tensor] = tiny_fpn()(tiny_backbone()(pixels_to_input(pixels)))
     return levels
+
+
+def tiny_rpn() -> OrientedRPNHead:
+    """eosgg oriented RPN head built like the fixture's, with its converted weights."""
+    cfg = config("rpn")
+    anchors = cfg["anchor_generator"]
+    head = OrientedRPNHead(
+        cfg["in_channels"],
+        cfg["feat_channels"],
+        AnchorGenerator(anchors["strides"], anchors["ratios"], anchors["scales"]),
+    )
+    head.load_state_dict(convert_rpn_head(state_dict("rpn")))
+    return head.eval()
+
+
+def rpn_test_config() -> RPNTestConfig:
+    """The fixture's RPN test configuration."""
+    cfg = config("rpn")["test_cfg"]
+    return RPNTestConfig(
+        nms_pre=cfg["nms_pre"],
+        max_per_img=cfg["max_per_img"],
+        iou_threshold=cfg["nms"]["iou_threshold"],
+        min_box_size=cfg["min_bbox_size"],
+    )
+
+
+@cache
+def proposals() -> list[torch.Tensor]:
+    """eosgg proposals for the fixture's main input (checked against mmrotate in test_rpn)."""
+    return tiny_rpn().predict(pyramid(), rpn_test_config())
