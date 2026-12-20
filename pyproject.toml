@@ -29,6 +29,9 @@ name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
+[project.scripts]
+eosgg = "eosgg.cli.main:app"
+
 [build-system]
 requires = ["uv_build>=0.8,<0.14"]
 build-backend = "uv_build"
