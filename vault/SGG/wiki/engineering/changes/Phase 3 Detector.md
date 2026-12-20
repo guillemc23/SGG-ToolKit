@@ -3,7 +3,7 @@ type: engineering
 title: "Phase 3 Detector"
 status: developing
 created: 2026-12-20T03:20+01:00
-updated: 2026-12-20T13:58+01:00
+updated: 2026-12-20T13:59+01:00
 tags:
   - engineering
   - changelog
@@ -95,8 +95,10 @@ Parity is checked at three levels ([[Legacy Environment and MMCV Parity]]):
 | `f8fccfd` | 2026-12-20 04:19 +0100 | feat: add hod-net checkpoint conversion and detector cli |
 | `17f842b` | 2026-12-20 04:19 +0100 | test: compare hod-net pyramid inference with the legacy toolkit |
 | `880f1a5` | 2026-12-20 13:54 +0100 | tweak: run detector predict without tf32 unless asked |
+| `e9335b3` | 2026-12-20 13:57 +0100 | docs: record phase 3 detector port, parity results and adr-0008 in vault |
+| `6b63937` | 2026-12-20 13:57 +0100 | docs: document hod-net detection in the readme |
 
-The vault commit that records this table comes after the last hash above. The last three
+The commit that adds the last two rows comes after them. The last three
 04:19 commits were first made with the fix folded into the CLI commit (the pre-commit mypy
 hook had rejected the fix commit); they were split again before pushing. At 13:57 the branch
 was rebased onto `gui-dev` after the CI merge (PR #3), so every hash above is the rebased one.
