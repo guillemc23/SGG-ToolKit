@@ -25,6 +25,7 @@ __marimo__/
 
 # Data, weights and experiment outputs
 data/raw/
+data/processed/
 checkpoints/
 outputs/
 *.pth

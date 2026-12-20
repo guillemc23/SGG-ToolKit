@@ -90,6 +90,13 @@ def test_obb2poly_and_poly2obb(fx: dict[str, torch.Tensor]) -> None:
     torch.testing.assert_close(obb_ops.poly2obb(fx["tf/quads"]), fx["tf/poly2obb_quads"])
 
 
+def test_poly2obb_min_area_matches_cv2_area(fx: dict[str, torch.Tensor]) -> None:
+    # mmrotate ``poly2obb_np`` (cv2.minAreaRect, float32). Orientation may differ on area ties.
+    ours = obb_ops.poly2obb_min_area(fx["tf/quads"])
+    ref = fx["tf/poly2obb_np"]
+    torch.testing.assert_close(ours[:, 2] * ours[:, 3], ref[:, 2] * ref[:, 3], rtol=1e-4, atol=0)
+
+
 def test_obb2hbb(fx: dict[str, torch.Tensor]) -> None:
     # mmrotate returns the enclosing HBB as an le90 OBB; ours returns xyxy.
     ours = obb_ops.obb2hbb(fx["tf/obbs"])

@@ -11,6 +11,7 @@ from eosgg.ops.obb import (
     obb2hbb,
     obb2poly,
     poly2obb,
+    poly2obb_min_area,
     regularize_obb,
 )
 
@@ -86,10 +87,56 @@ def test_hbb2obb_round_trip() -> None:
 
 @pytest.mark.parametrize(
     ("fn", "shape"),
-    [(obb2corners, (3, 4)), (poly2obb, (3, 5)), (hbb2obb, (3, 5)), (regularize_obb, (3,))],
+    [
+        (obb2corners, (3, 4)),
+        (poly2obb, (3, 5)),
+        (poly2obb_min_area, (3, 7)),
+        (hbb2obb, (3, 5)),
+        (regularize_obb, (3,)),
+    ],
 )
 def test_bad_shapes_raise(
     fn: Callable[[torch.Tensor], torch.Tensor], shape: tuple[int, ...]
 ) -> None:
     with pytest.raises(ValueError, match="must have shape"):
         fn(torch.zeros(shape))
+
+
+def _poly_area(polys: torch.Tensor) -> torch.Tensor:
+    x, y = polys.unflatten(-1, (4, 2)).unbind(-1)
+    area: torch.Tensor = 0.5 * (x * torch.roll(y, -1, -1) - torch.roll(x, -1, -1) * y).sum(-1).abs()
+    return area
+
+
+def test_poly2obb_min_area_exact_on_rectangles() -> None:
+    boxes = _random_le90(200)
+    fitted = poly2obb_min_area(obb2poly(boxes))
+    torch.testing.assert_close(fitted[:, :4], boxes[:, :4])
+    diff = torch.remainder(fitted[:, 4] - boxes[:, 4] + math.pi / 2, math.pi) - math.pi / 2
+    assert diff.abs().max() < 1e-9
+
+
+def test_poly2obb_min_area_ignores_corner_order() -> None:
+    polys = obb2poly(_random_le90(50, seed=1))
+    shuffled = polys.unflatten(-1, (4, 2))[:, [0, 2, 1, 3]].flatten(-2)  # self-crossing order
+    torch.testing.assert_close(poly2obb_min_area(shuffled), poly2obb_min_area(polys))
+
+
+def test_poly2obb_min_area_encloses_and_is_tighter() -> None:
+    gen = torch.Generator().manual_seed(2)
+    polys = (
+        obb2poly(_random_le90(300, seed=3))
+        + (torch.rand(300, 8, generator=gen, dtype=torch.float64) - 0.5) * 6
+    )
+    fitted = poly2obb_min_area(polys)
+    # Every polygon corner lies inside its rectangle.
+    corners = polys.unflatten(-1, (4, 2)) - fitted[:, None, :2]
+    cos, sin = torch.cos(fitted[:, 4:5]), torch.sin(fitted[:, 4:5])
+    u = corners[..., 0] * cos + corners[..., 1] * sin
+    v = corners[..., 1] * cos - corners[..., 0] * sin
+    assert (u.abs() <= fitted[:, 2:3] / 2 + 1e-9).all()
+    assert (v.abs() <= fitted[:, 3:4] / 2 + 1e-9).all()
+    # Never smaller than the polygon itself; width is the long side.
+    area = fitted[:, 2] * fitted[:, 3]
+    assert (area >= _poly_area(polys) - 1e-9).all()
+    assert (fitted[:, 2] >= fitted[:, 3]).all()

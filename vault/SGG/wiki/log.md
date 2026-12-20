@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T02:45+01:00
+updated: 2026-12-20T03:11+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,23 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-20 03:09 +0100] engineering | Phase 2 implemented: torchgeo-compatible STAR data
+
+- Operation: `eng-phase-2-done`, on branch `feat/phase-2-data` (stacked on Phase 1).
+- Added [[eosgg.data.star_annotations]] (VG JSONs → HDF5 cache), [[eosgg.data.tiling]],
+  [[eosgg.data.star]] (`STAR`, `STARTiles`: torchgeo `NonGeoDataset`), [[eosgg.data.transforms]],
+  [[eosgg.data.collate]], the [[eosgg.cli]] `eosgg data` commands, and `poly2obb_min_area` in
+  [[eosgg.ops.obb]].
+- 185 tests pass. On real data: 219,120 objects and 400,848 relations; 70k/33k/24k tiles;
+  only 83.3% of val relations fit inside a 1024 px tile. Details: [[Phase 2 Data]].
+
+## [2026-12-20 02:51 +0100] engineering | Phase 2 started: torchgeo-compatible STAR data
+
+- Operation: `eng-phase-2-start`, on branch `feat/phase-2-data` (stacked on Phase 1, PR #1).
+- Audited the dataset at `/mnt/d/star`: the legacy h5 is lossy (fixed 1/3 scale), and the legacy
+  val split leaks 11 test images. Decided on the VG JSONs, the folder split and min-area OBBs:
+  [[ADR-0007 STAR annotation source and split]]. Plan: [[Phase 2 Data]].
 
 ## [2026-12-20 02:45 +0100] engineering | Phase 1: MMCV parity, GPU checks, oriented-det lessons
 

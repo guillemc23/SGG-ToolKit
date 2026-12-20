@@ -10,8 +10,10 @@ dependencies = [
     "numpy>=2.5.5",
     "pyyaml>=6.0.5",
     "torch>=2.16.0",
+    "torchgeo>=0.10.1",
     "torchvision>=0.29.2",
     "tqdm>=4.70.2",
+    "typer>=0.29.5",
 ]
 
 [tool.uv.sources]
@@ -27,6 +29,9 @@ name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
+[project.scripts]
+eosgg = "eosgg.cli.main:app"
+
 [build-system]
 requires = ["uv_build>=0.8,<0.14"]
 build-backend = "uv_build"
@@ -38,7 +43,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
     "shapely>=2.2.0",
-    "typer>=0.29.5",
 ]
 
 [tool.ruff]
@@ -83,10 +87,14 @@ warn_return_any = true
 warn_unused_ignores = true
 no_implicit_optional = true
 strict_equality = true
+# Name test modules by their path (tests.data.conftest), so files with the same name in
+# different test folders do not clash and tests can import shared helpers.
+explicit_package_bases = true
+mypy_path = ["src", "."]
 
 [[tool.mypy.overrides]]
 # These packages ship no type information (no py.typed); treat them as untyped.
-module = ["torchvision", "torchvision.*", "shapely", "shapely.*"]
+module = ["torchvision", "torchvision.*", "shapely", "shapely.*", "h5py", "h5py.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

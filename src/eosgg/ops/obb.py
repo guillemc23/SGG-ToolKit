@@ -24,6 +24,7 @@ __all__ = [
     "obb2hbb",
     "obb2poly",
     "poly2obb",
+    "poly2obb_min_area",
     "regularize_obb",
 ]
 
@@ -140,6 +141,62 @@ def poly2obb(polys: torch.Tensor) -> torch.Tensor:
     width = torch.maximum(edge1, edge2)
     height = torch.minimum(edge1, edge2)
     return torch.stack((centre[..., 0], centre[..., 1], width, height, angle), dim=-1)
+
+
+def poly2obb_min_area(polys: torch.Tensor) -> torch.Tensor:
+    """Fit the minimum-area rectangle around 4-point polygons, as le90 oriented boxes.
+
+    This is a pure-torch replacement for mmrotate's ``poly2obb_np_le90`` (cv2
+    ``minAreaRect``). The minimum-area rectangle of a convex polygon has a side along one of
+    its hull edges; for four points every hull edge joins two of them, so the six point-pair
+    directions are tried and the smallest enclosing rectangle is kept. Unlike :func:`poly2obb`
+    it does not depend on corner order and stays tight for skewed or concave quadrilaterals.
+    When two directions give the same area (for example a square), the first one wins, which
+    may differ from cv2's choice in orientation but not in area.
+
+    Args:
+        polys: Polygons of shape ``(..., 8)`` as ``(x1, y1, ..., x4, y4)``, in any corner order.
+
+    Returns:
+        Oriented boxes of shape ``(..., 5)`` as ``(cx, cy, w, h, angle)`` in the le90
+        convention.
+
+    Raises:
+        ValueError: If the last dimension is not of size 8.
+    """
+    _check_last_dim(polys, 8, "polys")
+    pts = polys.unflatten(-1, (4, 2))  # (..., 4, 2)
+    first, second = torch.triu_indices(4, 4, 1, device=polys.device)
+    edges = pts[..., second, :] - pts[..., first, :]  # (..., 6, 2)
+    angles = torch.atan2(edges[..., 1], edges[..., 0])  # (..., 6)
+    cos, sin = torch.cos(angles)[..., None], torch.sin(angles)[..., None]  # (..., 6, 1)
+    x, y = pts[..., None, :, 0], pts[..., None, :, 1]  # (..., 1, 4)
+    u = x * cos + y * sin  # coordinates along each direction, (..., 6, 4)
+    v = y * cos - x * sin
+    u_min, u_max = u.amin(dim=-1), u.amax(dim=-1)
+    v_min, v_max = v.amin(dim=-1), v.amax(dim=-1)
+    best = ((u_max - u_min) * (v_max - v_min)).argmin(dim=-1, keepdim=True)  # (..., 1)
+
+    def pick(values: torch.Tensor) -> torch.Tensor:
+        """Select the value of the best direction.
+
+        Args:
+            values: Per-direction values of shape ``(..., 6)``.
+
+        Returns:
+            Values of shape ``(...)``.
+        """
+        return values.gather(-1, best).squeeze(-1)
+
+    angle = pick(angles)
+    width = pick(u_max - u_min)
+    height = pick(v_max - v_min)
+    u_c = pick(u_max + u_min) / 2
+    v_c = pick(v_max + v_min) / 2
+    cos_a, sin_a = torch.cos(angle), torch.sin(angle)
+    cx = u_c * cos_a - v_c * sin_a
+    cy = u_c * sin_a + v_c * cos_a
+    return regularize_obb(torch.stack((cx, cy, width, height, angle), dim=-1))
 
 
 def obb2hbb(boxes: torch.Tensor) -> torch.Tensor:
