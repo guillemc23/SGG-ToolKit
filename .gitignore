@@ -8,6 +8,7 @@ dist/
 
 # Environments
 .venv/
+.venv-*/
 .env
 .env.*
 
@@ -28,6 +29,7 @@ checkpoints/
 outputs/
 *.pth
 *.pt
+!tests/fixtures/*.pt
 *.ckpt
 *.zip
 

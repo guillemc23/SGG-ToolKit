@@ -3,7 +3,7 @@ type: meta
 title: Wiki Index
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-20T02:45+01:00
 tags:
   - meta
   - index
@@ -41,14 +41,20 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
 
 - [[wiki/engineering/Project Rules|Project Rules]]: uv, ruff, full typing and docstrings, commit convention
 - [[wiki/engineering/Package Architecture|Package Architecture]]: `eosgg` subpackages and data flow
+- [[wiki/engineering/Legacy Environment and MMCV Parity|Legacy Environment and MMCV Parity]]: `.venv-legacy`, fixtures and parity results vs MMCV 1.6.0
+- [[wiki/engineering/Reference oriented-det|Reference oriented-det]]: lessons from DL4EO's MMRotate-free detector, by phase
 - [[wiki/engineering/modules/Module Notes|Module Notes]]: per-module notes for ported code
+  - [[wiki/engineering/modules/eosgg.ops.obb|eosgg.ops.obb]], [[wiki/engineering/modules/eosgg.ops.hbb|eosgg.ops.hbb]], [[wiki/engineering/modules/eosgg.ops.rotated|eosgg.ops.rotated]], [[wiki/engineering/modules/eosgg.ops.roi_align_rotated|eosgg.ops.roi_align_rotated]], [[wiki/engineering/modules/eosgg.structures.box_list|eosgg.structures.box_list]]
 - Decisions
   - [[wiki/engineering/decisions/ADR-0001 Fresh src package with legacy reference|ADR-0001]]: fresh `src/eosgg` package, with upstream in `legacy/`
   - [[wiki/engineering/decisions/ADR-0002 Plain PyTorch without OpenMMLab|ADR-0002]]: no MMCV/MMRotate/apex; pure-PyTorch ops and detector
   - [[wiki/engineering/decisions/ADR-0003 Python 3.12 modern stack|ADR-0003]]: Python 3.12, current torch and numpy 2
   - [[wiki/engineering/decisions/ADR-0004 Commit convention and tooling|ADR-0004]]: typed commits, ruff, mypy, pre-commit
+  - [[wiki/engineering/decisions/ADR-0005 Typer for command-line interfaces|ADR-0005]]: Typer for every CLI
+  - [[wiki/engineering/decisions/ADR-0006 Box coordinate and angle conventions|ADR-0006]]: continuous coordinates, le90 OBBs, rotation sense
 - Changelogs
   - [[wiki/engineering/changes/Phase 0 Rules and restructure|Phase 0]]: rules, tooling, restructure (2026-12-20)
+  - [[wiki/engineering/changes/Phase 1 Structures and ops|Phase 1]]: box structures and pure-PyTorch ops (implemented 2026-12-20 02:11, MMCV parity 02:45, branch `feat/phase-1-structures-ops`)
 
 ## Questions
 

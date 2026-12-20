@@ -22,6 +22,10 @@ uv run pre-commit install --hook-type pre-commit --hook-type commit-msg
   in the commit body.
 - The following are **forbidden**: MMCV, MMDetection, MMRotate (and other `mm*` packages), apex,
   and custom C++/CUDA extensions that need compiling.
+- **One exception:** `scripts/legacy/` may import `mmcv` to dump parity fixtures. It runs only in
+  the separate `.venv-legacy` environment (`scripts/legacy/setup_env.sh`, Python 3.10, torch 1.12,
+  mmcv-full 1.6.0). It is never a dependency of eosgg, and the eosgg tests only read the
+  fixtures it writes to `tests/fixtures/`.
 
 ## Layout
 
@@ -40,6 +44,23 @@ vault/SGG/        # Obsidian knowledge vault: design docs, ADRs, changelogs
 ```
 
 Scripts and entry points belong in `eosgg.cli`, not in top-level scripts. Never import from `legacy/`.
+
+### Command-line interfaces
+
+Build every CLI with [Typer](https://typer.tiangolo.com/), including dev scripts under
+`scripts/`. Do not use `argparse`, raw `click` or `sys.argv` parsing.
+
+- Create an explicit `app = typer.Typer(...)` and register commands with `@app.command()`.
+  Do not use `typer.run`.
+- Declare every argument and option with `typing.Annotated`, for example
+  `path: Annotated[Path, typer.Argument(help="...")]`. Do not use the old
+  `= typer.Option(...)` default style.
+- Give the user-facing help as a short `help=` on `@app.command(...)`. The command function still
+  has a full Google-style docstring, which Typer would otherwise print verbatim, `Args:`
+  sections included.
+- Signal failure by raising `typer.Exit(code=...)`, and write errors with
+  `typer.echo(..., err=True)`.
+- Package CLIs live in `eosgg.cli` and are exposed through `[project.scripts]`.
 
 ## Code style
 
@@ -156,6 +177,15 @@ reflects it.
   box conventions, legacy source and parity-test status.
 - With each update, also prepend an entry to `wiki/log.md` (newest first), add links in
   `wiki/index.md` and refresh `wiki/hot.md`.
+
+**Every change is timestamped** with its local date and time, including the UTC offset:
+
+- `wiki/log.md` entries use the header `## [YYYY-MM-DD HH:MM ±HHMM] <op> | <title>`. Get the
+  time with `date '+%Y-%m-%d %H:%M %z'`.
+- Changelog commit tables include a `Date` column with each commit's author time, taken from
+  `git log --date=format:'%Y-%m-%d %H:%M %z'`.
+- ADRs and module notes record `created` and `updated` in frontmatter as
+  `YYYY-MM-DDTHH:MM±HH:MM`.
 
 Every vault note uses the vault's frontmatter (`type`, `title`, `status`, `created`, `updated`,
 `tags`). Vault updates go in their own `docs:` commits.

@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-20T02:45+01:00
 tags:
   - meta
   - log
@@ -15,7 +15,45 @@ Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
 
-## [2026-12-20] engineering | Phase 0: rules, tooling and restructure
+## [2026-12-20 02:45 +0100] engineering | Phase 1: MMCV parity, GPU checks, oriented-det lessons
+
+- Operation: `eng-phase-1-parity`, on branch `feat/phase-1-structures-ops`.
+- Recreated the legacy environment (`.venv-legacy`: Python 3.10, torch 1.12.1, mmcv-full 1.6.0)
+  and dumped a parity fixture. All ops match MMCV / mmrotate: IoU within 1.8e-7, NMS identical,
+  RoI align within 6.1e-6, transforms and flips exact. See [[Legacy Environment and MMCV Parity]].
+- Found that MMCV's `nms_rotated(labels=...)` ignores labels, and that mmrotate's core
+  `bbox_flip` hardcodes `oc` (the training flip is `RRandomFlip`).
+- CUDA gives the same results as CPU; IoU 3000×3000 takes 5 ms on GPU.
+- Read DL4EO's oriented-det and mapped its MMRotate-migration fixes to phases:
+  [[Reference oriented-det]]. [[ADR-0003 Python 3.12 modern stack]] updated for Python 3.13.
+
+## [2026-12-20 02:11 +0100] engineering | Phase 1 implemented: structures and ops
+
+- Operation: `eng-phase-1-done`, on branch `feat/phase-1-structures-ops` (not merged).
+- Added 5 modules, each with a note: [[eosgg.ops.obb]], [[eosgg.ops.hbb]],
+  [[eosgg.ops.rotated]], [[eosgg.ops.roi_align_rotated]] and [[eosgg.structures.box_list]].
+  Added the decision [[ADR-0006 Box coordinate and angle conventions]].
+- 98 tests pass. Rotated IoU matches shapely to within 1e-9, and rotated RoI align matches
+  torchvision at angle 0. Details and commit times are in [[Phase 1 Structures and ops]].
+
+## [2026-12-20 02:02 +0100] engineering | Phase 1 started: structures and ops
+
+- Operation: `eng-phase-1-start`, on branch `feat/phase-1-structures-ops` (from `gui-dev` at
+  `1595f0e`).
+- Recorded the plan, conventions and verification strategy in
+  [[Phase 1 Structures and ops]].
+
+## [2026-12-20 02:00 +0100] engineering | License, Typer rule and vault timestamps
+
+- Operation: `eng-phase-0-followups`, on branch `gui-dev`.
+- Added the Apache-2.0 `LICENSE` (`ce62f1d`). Added the rules that every CLI uses Typer
+  ([[ADR-0005 Typer for command-line interfaces]]) and that every vault entry carries a date and
+  time. Ported `scripts/check_commit_msg.py` to Typer (`d9f7f5a`).
+- Backfilled times on earlier entries from git author times: the Phase 0 log entry, the
+  changelog commit table, and the engineering notes' frontmatter.
+- Updated [[Project Rules]], [[Phase 0 Rules and restructure]], the index and the hot cache.
+
+## [2026-12-20 01:46 +0100] engineering | Phase 0: rules, tooling and restructure
 
 - Operation: `eng-phase-0`. Started the `eosgg` package and moved the upstream toolkit to
   `legacy/`. See [[Phase 0 Rules and restructure]].

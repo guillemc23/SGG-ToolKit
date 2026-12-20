@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-20T02:45+01:00
 tags:
   - meta
   - hot-cache
@@ -15,9 +15,9 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-20: Phase 0 of the `eosgg` rewrite ([[Phase 0 Rules and restructure]]). Project
-rules are in force, the package skeleton is installed with uv on Python 3.12, and the upstream
-code is in `legacy/`.
+2026-12-20 02:45 +0100: [[Phase 1 Structures and ops]] is complete and verified against MMCV 1.6.0
+([[Legacy Environment and MMCV Parity]]) and on GPU (124 tests). A PR into `gui-dev` is open
+for review.
 
 ## Key Recent Facts
 
@@ -32,6 +32,13 @@ code is in `legacy/`.
 
 ## Recent Changes
 
+- 2026-12-20 02:45 +0100: MMCV parity tests and CUDA tests; [[Reference oriented-det]] lessons; Python 3.13 with
+  torch 2.16 + cu132 ([[ADR-0003 Python 3.12 modern stack]] updated).
+- 2026-12-20 02:11 +0100: Phase 1 done: [[eosgg.ops.rotated]] (shapely-verified IoU, NMS),
+  [[eosgg.ops.roi_align_rotated]] (torchvision-verified), [[eosgg.structures.box_list]], and
+  [[ADR-0006 Box coordinate and angle conventions]].
+- 2026-12-20 02:00 +0100: added the Apache-2.0 LICENSE and two new rules: Typer for CLIs
+  ([[ADR-0005 Typer for command-line interfaces]]) and a date and time on every vault entry.
 - 2026-12-20: added the engineering section: [[Project Rules]], [[Package Architecture]],
   four ADRs ([[ADR-0002 Plain PyTorch without OpenMMLab]] is the key one) and the Phase 0
   changelog.
@@ -42,8 +49,9 @@ code is in `legacy/`.
 
 ## Active Threads
 
-- Next: Phase 1, box structures and pure-PyTorch rotated ops (IoU, NMS, RoIAlignRotated, le90),
-  checked against fixtures from the legacy MMCV environment.
+- Next: the user reviews and merges the Phase 1 PR into `gui-dev`. Phase 2 (STAR dataset as
+  a **torchgeo-compatible** dataset, transforms, large-image patching, scene-graph structure)
+  starts on a branch stacked on Phase 1. A copy of the dataset is at `/mnt/d/star`.
 - [[STAR Source Discrepancies]]: the project page's RPCM margins, the toolkit method
   count, and HOD-Net HBB 53.7 vs 53.2.
 - Possible next step: check the method count against the predictor code in the repo.

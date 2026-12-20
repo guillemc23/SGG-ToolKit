@@ -1,0 +1,55 @@
+---
+type: module
+title: "eosgg.ops.obb"
+status: stable
+created: 2026-12-20T02:11+01:00
+updated: 2026-12-20T02:45+01:00
+tags:
+  - engineering
+  - module
+  - ops
+  - obb
+related:
+  - "[[ADR-0006 Box coordinate and angle conventions]]"
+  - "[[eosgg.ops.rotated]]"
+  - "[[eosgg.structures.box_list]]"
+  - "[[Phase 1 Structures and ops]]"
+---
+
+# `eosgg.ops.obb`
+
+**File:** `src/eosgg/ops/obb.py` · **Added:** `15c172e` (2026-12-20 02:03 +0100) · **Tests:**
+`tests/ops/test_obb.py`
+
+Conversions for oriented boxes in the le90 convention
+([[ADR-0006 Box coordinate and angle conventions]]).
+
+## Public API
+
+| Function | Input → output | Notes |
+| --- | --- | --- |
+| `norm_angle_le90(angle)` | any shape → same | wraps into `[-π/2, π/2)` |
+| `regularize_obb(boxes)` | `(..., 5)` → `(..., 5)` | swaps `w`/`h` when `w < h` (angle + π/2), so `w ≥ h`; same rectangle |
+| `obb2corners(boxes)` | `(..., 5)` → `(..., 4, 2)` | corner order as in mmrotate `obb2poly_le90` |
+| `obb2poly(boxes)` | `(..., 5)` → `(..., 8)` | flattened corners |
+| `poly2obb(polys)` | `(..., 8)` → `(..., 5)` | port of mmrotate `poly2obb_le90`; exact for rectangles |
+| `obb2hbb(boxes)` | `(..., 5)` → `(..., 4)` | enclosing `xyxy` box |
+| `hbb2obb(boxes)` | `(..., 4)` → `(..., 5)` | tall boxes become `angle = -π/2` with sides swapped |
+
+## Legacy source
+
+- `legacy/maskrcnn_benchmark/structures/boxlist_ops.py`: `norm_angle`, `obb2poly_le90`,
+  `poly2obb_le90`
+- `mmrotate.core` (`poly2obb`, `obb2poly`), which the legacy detector imported
+
+## Verification
+
+- Round trips: `poly2obb(obb2poly(b)) == b` on 200 random le90 boxes (float64),
+  `obb2hbb(hbb2obb(x)) == x`.
+- The rotation sense is pinned: a quarter turn maps the width axis onto `+y` (down), as in
+  mmrotate.
+- `obb2hbb` matches the min/max of the corners exactly.
+- **MMCV/mmrotate parity (2026-12-20 02:45 +0100)**: `obb2poly`, `poly2obb` (exact and jittered quads),
+  `obb2hbb` and `hbb2obb` match mmrotate le90 to within 1e-13 ([[Legacy Environment and MMCV Parity]]). mmrotate's `obb2hbb`
+  returns the HBB as an le90 OBB, eosgg's returns `xyxy`. mmrotate's cv2 `poly2obb_np`
+  (`minAreaRect`) differs on irregular quads; the choice for STAR is open in Phase 2.

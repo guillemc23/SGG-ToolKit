@@ -3,6 +3,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from typer.testing import CliRunner
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "check_commit_msg.py"
 
@@ -56,10 +57,18 @@ def test_extract_header_skips_comments_and_blank_lines() -> None:
     assert checker.extract_header(message) == "feat: add thing"
 
 
-def test_main_exit_codes(tmp_path: Path) -> None:
+def test_cli_exit_codes(tmp_path: Path) -> None:
+    runner = CliRunner()
     good = tmp_path / "good"
     good.write_text("docs: add guide\n", encoding="utf-8")
     bad = tmp_path / "bad"
     bad.write_text("Added guide.\n", encoding="utf-8")
-    assert checker.main([str(good)]) == 0
-    assert checker.main([str(bad)]) == 1
+    assert runner.invoke(checker.app, [str(good)]).exit_code == 0
+    result = runner.invoke(checker.app, [str(bad)])
+    assert result.exit_code == 1
+    assert "Invalid commit message" in result.output
+
+
+def test_cli_rejects_missing_file(tmp_path: Path) -> None:
+    result = CliRunner().invoke(checker.app, [str(tmp_path / "missing")])
+    assert result.exit_code == 2

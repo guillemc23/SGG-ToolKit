@@ -2,8 +2,8 @@
 type: engineering
 title: "Package Architecture"
 status: developing
-created: 2026-12-20
-updated: 2026-12-20
+created: 2026-12-20T01:46+01:00
+updated: 2026-12-20T02:11+01:00
 tags:
   - engineering
   - architecture
@@ -49,9 +49,21 @@ flowchart LR
     sg --> eval["eosgg.evaluation<br/>R@K, mR@K"]
 ```
 
+## Port status
+
+| Subpackage | Status |
+| --- | --- |
+| `eosgg.structures` | Phase 1 done: [[eosgg.structures.box_list]] |
+| `eosgg.ops` | Phase 1 done: [[eosgg.ops.obb]], [[eosgg.ops.hbb]], [[eosgg.ops.rotated]], [[eosgg.ops.roi_align_rotated]] |
+| `eosgg.data` | Phase 2 (planned) |
+| `eosgg.models.detectors` | Phase 3 (planned) |
+| `eosgg.models.relation` | Phase 4 (planned) |
+| `eosgg.engine`, `eosgg.evaluation`, `eosgg.cli` | Phase 5 (planned) |
+
 ## Conventions
 
 - Oriented boxes use `(cx, cy, w, h, angle)`, with the angle in radians and the **le90**
   convention. This matches `version='le90'` in `legacy/configs/RSOBB/STAR_obb_*.py`, which
   the published checkpoints were trained with.
 - Tensor shapes are documented in every docstring (see [[Project Rules]]).
+- Full rationale: [[ADR-0006 Box coordinate and angle conventions]].
