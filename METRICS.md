@@ -1,4 +1,4 @@
-## Baseline results (\%) of HBB-based and OBB-based detectors on STAR test set. a_p denotes airplane, b_b is boarding_bridge, l_t is lattice_tower, b_d is bridge, r_w is runway, s_l is ship_lock, and g_d represents gravity_dam. All experiments are based on the standard `1x' (12 epochs) training schedule. $^\dagger$ means that Swin-L is used and others indicates ResNet50 as the backbone. 
+## Baseline results (\%) of HBB-based and OBB-based detectors on STAR test set. a_p denotes airplane, b_b is boarding_bridge, l_t is lattice_tower, b_d is bridge, r_w is runway, s_l is ship_lock, and g_d represents gravity_dam. All experiments are based on the standard `1x' (12 epochs) training schedule. $^\dagger$ means that Swin-L is used and others indicates ResNet50 as the backbone.
 
 | OBD  | Detectors                          | Venue     | ship | boat | truck | car | a_p | crane | b_b | tank | l_t | b_d | r_w | s_l | dock | ... | g_d | mAP  |
 |------|------------------------------------|-----------|------|------|-------|-----|-----|-------|-----|------|-----|-----|-----|-----|------|-----|------|------|
@@ -60,6 +60,3 @@
 |          | HETSGG            | AAAI'23 | 63.81/65.37, 29.74/30.98, 40.57/42.04 | 27.64/28.96, 12.18/12.78, 16.91/17.73 | 19.45/20.32, 5.44/5.73, 8.50/8.94 |
 |          | PE-Net           | CVPR'23 | 62.87/64.98, _36.99_/_38.29_, _46.58_/_48.19_ | 41.79/43.45, 20.64/21.60, 27.63/28.86 | 21.26/22.50, 8.75/9.30, 12.40/13.16 |
 |          | **RPCM (Ours)**         | TPAMI'25      | 64.23/65.86, **41.24**/**42.30**, **50.23**/**51.51** | **51.29**/**52.72**, **30.04**/**30.85**, **37.89**/**38.92** | _27.23_/_28.50_, **11.53**/**12.07**, **16.20**/**16.96** |
-
-
-

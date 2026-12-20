@@ -26,7 +26,7 @@ The official implementation of the paper TPAMI2025-"STAR: A First-Ever Dataset a
 We construct STAR, the first large-scale dataset for scene graph generation in large-size VHR SAI. Containing  more than  `210,000` objects and over `400,000` triplets for SGG in large-size VHR SAI.
 
 <p align="center">
-<img src="demo/distr.jpg" alt="scatter" width="98%"/> 
+<img src="demo/distr.jpg" alt="scatter" width="98%"/>
 </p>
 
 [https://private-user-images.githubusercontent.com/29257168/339049597-2d027f2c-8911-45ba-b4dd-7f95111465a9.mp4](https://private-user-images.githubusercontent.com/29257168/345304070-0d1b8726-5a46-4182-95b9-bc70a050e49b.mp4)
@@ -38,7 +38,7 @@ Scene graph generation (SGG) in satellite imagery (SAI) benefits promoting under
 
 ## 📝 Overview of ToolBox
 <p align="center">
-<img src="demo/toolbox.jpg" alt="scatter" width="98%"/> 
+<img src="demo/toolbox.jpg" alt="scatter" width="98%"/>
 </p>
 
 ## 🛠️ Installation
@@ -48,30 +48,30 @@ Check [INSTALL.md](INSTALL.md) for installation instructions.
 Check [DATASET.md](DATASET.md) for instructions of dataset preprocessing.
 
 ## ✏️ Metrics and Results
-Explanation of metrics in our toolkit and reported results for OBD and SGG are given in [METRICS.md](METRICS.md). 
+Explanation of metrics in our toolkit and reported results for OBD and SGG are given in [METRICS.md](METRICS.md).
 
 ## ✒️ Object Detection
 If you are only involved in OBB/HBB object detection, you can refer to [STAR-MMRotate](https://github.com/yangxue0827/STAR-MMRotate) and [STAR-MMDetection](https://github.com/Zhuzi24/STAR-MMDetection).
 
 
 ## Examples of the Running Command
-You can download the pretrained model of HOD-Net for [OBB](https://huggingface.co/Zhuzi24/STAR_OBJ_REL_WEIGHTS)/[HBB](https://huggingface.co/Zhuzi24/STAR_OBJ_REL_WEIGHTS) type 
+You can download the pretrained model of HOD-Net for [OBB](https://huggingface.co/Zhuzi24/STAR_OBJ_REL_WEIGHTS)/[HBB](https://huggingface.co/Zhuzi24/STAR_OBJ_REL_WEIGHTS) type
 (backbone is Swin-L), which we used in the paper, then put them in Pretrained_Obj folder.\
 Follow the [Scripts]() to run the code, key commands for training and test scripts should be set up as follows：
 
 The [Glove file](https://huggingface.co/Zhuzi24/STAR_OBJ_REL_WEIGHTS) also needs to be downloaded and extracted into the folder SGG-ToolKit.
 
 <!-- If you only need to test or validate, just use command:
-`Only_test True 
+`Only_test True
 test_outpath "$path"
-`or 
-`Only_val True 
+`or
+`Only_val True
 val_outpath "$path"`
 and still run relation_train_net.py. -->
 
 ### training script
 
-    #!/bin/bash 
+    #!/bin/bash
     export CUDA_VISIBLE_DEVICES=2
     export NUM_GUP=1
     MODEL_NAME='LOBB_RPCM_predcls_train'
@@ -91,13 +91,13 @@ and still run relation_train_net.py. -->
     MODEL.ROI_RELATION_HEAD.USE_GT_OBJECT_LABEL True \
     MODEL.ROI_RELATION_HEAD.PREDICTOR RPCM \ # Switching Models
     Type "Large_RS_OBB"  \  # Switching Type, Large_RS_OBB/Large_RS_HBB/...
-    filter_method "PPG" \ 
-    
+    filter_method "PPG" \
+
 If you only need to test or validate, assign the trained weight path to --mm_weight, and use command:
-`Only_test True 
+`Only_test True
 test_outpath "$path"
-`or 
-`Only_val True 
+`or
+`Only_val True
 val_outpath "$path"`
 and still run relation_train_net.py.
 
@@ -129,8 +129,8 @@ If you find this work helpful for your research, please consider giving this rep
 ```bibtex
 @ARTICLE{STAR,
     author={Li, Yansheng and Wang, Linlin and Wang, Tingzhu and Yang, Xue and Luo, Junwei and Wang, Qi and Deng, Youming and Wang, Wenbin and Sun, Xian and Li, Haifeng and Dang, Bo and Zhang, Yongjun and Yu, Yi and Yan, Junchi},
-    journal={IEEE Transactions on Pattern Analysis and Machine Intelligence}, 
-    title={STAR: A First-Ever Dataset and a Large-Scale Benchmark for Scene Graph Generation in Large-Size Satellite Imagery}, 
+    journal={IEEE Transactions on Pattern Analysis and Machine Intelligence},
+    title={STAR: A First-Ever Dataset and a Large-Scale Benchmark for Scene Graph Generation in Large-Size Satellite Imagery},
     year={2025},
     volume={47},
     number={3},
@@ -146,7 +146,7 @@ If you find this work helpful for your research, please consider giving this rep
     year="2025",
     publisher="Springer Nature Switzerland",
     pages="18--35"}
-	
+
 @article{SkySenseGPT,
     title={SkySenseGPT: A Fine-Grained Instruction Tuning Dataset and Model for Remote Sensing Vision-Language Understanding},
     author={Luo, Junwei and Pang, Zhen and Zhang, Yongjun and Wang, Tingzhu and Wang, Linlin and Dang, Bo and Lao, Jiangwei and Wang, Jian and Chen, Jingdong and Tan, Yihua and Li, Yansheng},
