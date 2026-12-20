@@ -2,7 +2,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from tests.data.conftest import MiniStar
+from tests.conftest import MiniStar
 
 from eosgg.data.star_annotations import (
     Vocabulary,

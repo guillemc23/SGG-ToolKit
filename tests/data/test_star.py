@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 import torch
 from PIL import Image
-from tests.data.conftest import MiniStar
+from tests.conftest import MiniStar
 from torch.utils.data import DataLoader
 from torchgeo.datamodules.utils import collate_fn_detection
 from torchgeo.datasets import NonGeoDataset
