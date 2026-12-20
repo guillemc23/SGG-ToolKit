@@ -47,3 +47,9 @@ def labels() -> torch.Tensor:
     """``(16,)`` object classes, from 1."""
     value: torch.Tensor = load()["labels"]
     return value
+
+
+def ppg_state(mode: str) -> dict[str, torch.Tensor]:
+    """The legacy PPG autoencoder weights of a mode (the real ``best_model_OBB.pth``)."""
+    state: dict[str, torch.Tensor] = record(mode, "state")
+    return {k[len("PPG.") :]: v.float() for k, v in state.items() if k.startswith("PPG.")}
