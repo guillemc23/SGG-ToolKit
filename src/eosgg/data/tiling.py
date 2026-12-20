@@ -86,11 +86,13 @@ def sliding_windows(
         img_rate_thr: Minimum fraction of the window area that must lie inside the image.
 
     Returns:
-        ``(K, 4)`` int64 windows ``(x1, y1, x2, y2)``, ordered row by row (y, then x).
+        ``(K, 4)`` int64 windows ``(x1, y1, x2, y2)``, ordered column by column (x, then y)
+        like the legacy ``get_sliding_window``. The order matters to the HBB HOD-Net, which
+        batches tiles in this order and refines only the last tile of a batch.
     """
     xs = window_starts(width, size, gap)
     ys = window_starts(height, size, gap)
-    starts = torch.tensor([(x, y) for y in ys for x in xs], dtype=torch.int64)
+    starts = torch.tensor([(x, y) for x in xs for y in ys], dtype=torch.int64)
     windows = torch.cat((starts, starts + size), dim=1)
     inside_w = windows[:, 2].clamp(max=width) - windows[:, 0]
     inside_h = windows[:, 3].clamp(max=height) - windows[:, 1]
