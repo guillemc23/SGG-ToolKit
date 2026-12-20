@@ -18,6 +18,7 @@ the ones most often broken are repeated here.
 - **`legacy/` is read-only reference.** Port code out of it into `src/eosgg/`. Never import from it.
 - **Update the Obsidian vault** (`vault/SGG/wiki/engineering/`, plus `log.md`, `index.md` and
   `hot.md`) for every change, in a separate `docs:` commit.
+  Every vault entry carries its date **and time** (`date '+%Y-%m-%d %H:%M %z'`).
 
 ## Before every commit
 

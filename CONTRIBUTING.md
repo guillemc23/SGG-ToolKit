@@ -170,5 +170,14 @@ reflects it.
 - With each update, also prepend an entry to `wiki/log.md` (newest first), add links in
   `wiki/index.md` and refresh `wiki/hot.md`.
 
+**Every change is timestamped** with its local date and time, including the UTC offset:
+
+- `wiki/log.md` entries use the header `## [YYYY-MM-DD HH:MM ±HHMM] <op> | <title>`. Get the
+  time with `date '+%Y-%m-%d %H:%M %z'`.
+- Changelog commit tables include a `Date` column with each commit's author time, taken from
+  `git log --date=format:'%Y-%m-%d %H:%M %z'`.
+- ADRs and module notes record `created` and `updated` in frontmatter as
+  `YYYY-MM-DDTHH:MM±HH:MM`.
+
 Every vault note uses the vault's frontmatter (`type`, `title`, `status`, `created`, `updated`,
 `tags`). Vault updates go in their own `docs:` commits.
