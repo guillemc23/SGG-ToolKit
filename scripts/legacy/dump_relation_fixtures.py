@@ -1178,5 +1178,184 @@ def checkpoint(
     )
 
 
+@app.command("sgdet-checkpoint", help="Run the real RPCM SGDet model on a whole STAR test image.")
+def sgdet_checkpoint(
+    relation: Annotated[Path, typer.Argument(exists=True, help="LOBB_RPCM_SGDet.pth")],
+    dataset: Annotated[Path, typer.Argument(exists=True, help="Folder holding STAR-object/.")],
+    cache: Annotated[Path, typer.Argument(exists=True, help="eosgg annotation cache (.h5).")],
+    image: Annotated[str, typer.Option(help="Test image file name.")] = "0701.png",
+    output: Annotated[Path, typer.Option(help="Fixture file to write.")] = (
+        REPO_ROOT / "data" / "processed" / "rpcm_sgdet_parity_v1.pt"
+    ),
+) -> None:
+    """Dump the real-weight SGDet fixture (CPU: several minutes).
+
+    Runs ``RotatedTwoStageDetector_Mul.batch`` (HOD-Net ``simple_test`` on the full image
+    padded to 32, then the legacy detection selection) and the relation head on the
+    1024-pixel input, all with the checkpoint's own weights.
+
+    Args:
+        relation: RPCM SGDet checkpoint (holds HOD-Net and the relation head).
+        dataset: STAR root.
+        cache: Annotation cache.
+        image: Image file name.
+        output: Output file.
+    """
+    from types import SimpleNamespace
+
+    tools = _detector_tools()
+    build_backbone, build_neck, build_head = tools._builders()
+    head_class, cfg = _setup_legacy(_overrides("sgdet", 4096, 3, None), {}, None)
+    detector_cls = tools._legacy_hodnet_class()
+    # The pipelines import mmrotate, which needs the legacy stubs registered above.
+    import mmcv
+    from mmdet.datasets.pipelines import Normalize, Pad
+    from mmrotate.core.bbox.transforms import poly2obb_np
+    from mmrotate.datasets.pipelines.transforms import RResize
+
+    from maskrcnn_benchmark.structures.bounding_box import BoxList
+
+    polygons, labels, file_name = _read_ground_truth(cache, image)
+    obbs, keep = [], []
+    for i, poly in enumerate(polygons):
+        obb = poly2obb_np(np.asarray(poly, dtype=np.float32), "le90")
+        if obb is not None:
+            obbs.append(obb)
+            keep.append(i)
+    gt = np.asarray(obbs, dtype=np.float32)
+    labels = labels[keep]
+    img = mmcv.imread(str(dataset / file_name))
+
+    def pipeline(resize: bool) -> dict[str, Any]:
+        """The legacy SGDet test pipelines: full resolution, or SGDT_test (1024).
+
+        Args:
+            resize: Apply ``RResize`` to 1024 first.
+
+        Returns:
+            The transformed results.
+        """
+        results: dict[str, Any] = {
+            "img": img.copy(),
+            "img_shape": img.shape,
+            "ori_shape": img.shape,
+            "img_fields": ["img"],
+            "gt_bboxes": gt.copy(),
+            "gt_labels": labels.copy(),
+            "bbox_fields": ["gt_bboxes"],
+            "scale": (1024, 1024),
+            "flip": False,
+            "flip_direction": None,
+        }
+        steps = [Normalize(mean=tools.MEAN, std=tools.STD, to_rgb=True), Pad(size_divisor=32)]
+        for transform in ([RResize()] if resize else []) + steps:
+            results = transform(results)
+        return results
+
+    full, small = pipeline(False), pipeline(True)
+    full_tensor = torch.from_numpy(full["img"].copy()).permute(2, 0, 1)[None].float()
+    small_tensor = torch.from_numpy(small["img"].copy()).permute(2, 0, 1)[None].float()
+    small_h, small_w = small_tensor.shape[-2:]
+
+    cfg_path = LEGACY / "configs" / "RSOBB" / "STAR_obb_sgdet.py"
+    namespace: dict[str, Any] = {}
+    exec(compile(cfg_path.read_text(), str(cfg_path), "exec"), namespace)
+    model_cfg = namespace["model"]
+    state = torch.load(relation, map_location="cpu")["state_dict"]
+
+    def load(module: nn.Module, prefix: str) -> nn.Module:
+        """Load the checkpoint entries under a prefix into a module.
+
+        Args:
+            module: Module to fill.
+            prefix: Component prefix, e.g. ``"backbone_d2."``.
+
+        Returns:
+            The module in eval mode.
+        """
+        sub = {k[len(prefix) :]: v for k, v in state.items() if k.startswith(prefix)}
+        module.load_state_dict(sub)
+        module.eval()  # not chained: mmdet's Swin ``train()`` returns None
+        return module
+
+    branches = []
+    for suffix in ("", "_d2"):
+        backbone = load(
+            build_backbone(dict(model_cfg["backbone"], init_cfg=None)), f"backbone{suffix}."
+        )
+        neck = load(build_neck(model_cfg["neck"]), f"neck{suffix}.")
+        rpn = load(
+            build_head(dict(model_cfg["rpn_head"], test_cfg=model_cfg["test_cfg"]["rpn"])),
+            f"rpn_head{suffix}.",
+        )
+        roi = load(
+            build_head(dict(model_cfg["roi_head"], test_cfg=model_cfg["test_cfg"]["rcnn"])),
+            f"roi_head{suffix}.",
+        )
+        branches.append((backbone, neck, rpn, roi))
+    detector = detector_cls.__new__(detector_cls)
+    nn.Module.__init__(detector)
+    detector.all_extract_feat = [nn.Sequential(b, n) for b, n, _, _ in branches]
+    detector.all_RPN = [rpn for _, _, rpn, _ in branches]
+    detector.all_ROI = [roi for _, _, _, roi in branches]
+    detector.training = False
+    relation_cfg = SimpleNamespace(PREDICTOR="RPCM")
+    detector.ori_cfg = SimpleNamespace(MODEL=SimpleNamespace(ROI_RELATION_HEAD=relation_cfg))
+
+    height, width = img.shape[:2]
+    target = BoxList(torch.from_numpy(gt), (width, height), "xywha")
+    target.add_field("labels", torch.from_numpy(labels))
+    target.add_field(
+        "target1", BoxList(torch.from_numpy(small["gt_bboxes"]), (small_w, small_h), "xywha")
+    )
+    target.add_field("data", {"img_metas": [SimpleNamespace(data={})]})
+    pad_shape = small["pad_shape"]
+    target.add_field("data1", {"img_metas": [SimpleNamespace(data={"pad_shape": pad_shape})]})
+    target.add_field("relation", torch.zeros(0))
+    with torch.no_grad():
+        proposals, factors = detector.batch(full_tensor, [target])
+        features = detector.all_extract_feat[0](small_tensor)
+
+    head = head_class(cfg, 256)
+    prefix = "roi_heads.relation."
+    sub = {k[len(prefix) :]: v for k, v in state.items() if k.startswith(prefix)}
+    head.load_state_dict(sub, strict=False)
+    head.eval()
+    del state
+    record = _run(
+        head,
+        detector.all_ROI[0],
+        list(features),
+        proposals.bbox,
+        proposals.get_field("labels"),
+        (small_w, small_h),
+        "sgdet",
+        proposal_in=proposals,
+        scale=factors,
+    )
+    out: dict[str, Any] = {
+        "meta/fixture_version": FIXTURE_VERSION,
+        "meta/image": file_name,
+        "meta/full_shape": torch.tensor(full["pad_shape"][:2]),
+        "input": small_tensor,
+        "det_boxes": proposals.get_field("boxes_per_cls")[:, 0].clone(),
+        "det_logits": proposals.get_field("predict_logits").clone(),
+        "bbox": proposals.bbox.clone(),
+        "factors": torch.tensor(factors, dtype=torch.float64),
+    }
+    big = {"union_features", "rel_feats_in", "rel_feats_gcn"}
+    for key, value in record.items():
+        if key in big:
+            tools._store(out, key, value, limit=0, samples=8192)
+            out[f"{key}/rows"] = value[:64].clone()
+        else:
+            out[key] = value.to(torch.uint8) if key.startswith("rect_") else value
+    output.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(out, output)
+    typer.echo(
+        f"wrote {output} ({output.stat().st_size / 1e6:.2f} MB): {len(proposals)} detections, "
+        f"{len(record['pairs_final'])} pairs"
+    )
+
 if __name__ == "__main__":
     app()
