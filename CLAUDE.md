@@ -13,6 +13,8 @@ the ones most often broken are repeated here.
   parameters and its return type (`-> None` too).
 - **Docstring everything.** Every module, class, function and method gets a Google-style docstring
   with `Args:` / `Returns:` / `Raises:`. Tensor arguments and returns need their shape and box format.
+- **CLIs use Typer**: an explicit `typer.Typer()` app with `Annotated` arguments and options.
+  Never use `argparse` or `typer.run`.
 - **`legacy/` is read-only reference.** Port code out of it into `src/eosgg/`. Never import from it.
 - **Update the Obsidian vault** (`vault/SGG/wiki/engineering/`, plus `log.md`, `index.md` and
   `hot.md`) for every change, in a separate `docs:` commit.

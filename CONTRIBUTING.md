@@ -41,6 +41,19 @@ vault/SGG/        # Obsidian knowledge vault: design docs, ADRs, changelogs
 
 Scripts and entry points belong in `eosgg.cli`, not in top-level scripts. Never import from `legacy/`.
 
+### Command-line interfaces
+
+Build every CLI with [Typer](https://typer.tiangolo.com/), including dev scripts under
+`scripts/`. Do not use `argparse`, raw `click` or `sys.argv` parsing.
+
+- Create an explicit `app = typer.Typer(...)` and register commands with `@app.command()`.
+  Do not use `typer.run`.
+- Declare every argument and option with `typing.Annotated`, for example
+  `path: Annotated[Path, typer.Argument(help="...")]`. Do not use the old
+  `= typer.Option(...)` default style.
+- The command function's docstring is the help text, so it follows the docstring rules as well.
+- Package CLIs live in `eosgg.cli` and are exposed through `[project.scripts]`.
+
 ## Code style
 
 - Formatting and linting: `uv run ruff format` and `uv run ruff check`. Line length is 100.
