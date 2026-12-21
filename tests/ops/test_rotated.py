@@ -208,3 +208,16 @@ def test_degenerate_box_never_suppresses_or_is_suppressed() -> None:
     boxes = torch.cat([small, line])
     keep = batched_nms_rotated(boxes, torch.tensor([0.9, 0.3]), torch.tensor([4, 4]), 0.1)
     assert keep.tolist() == [0, 1]
+
+
+def test_same_shape_boxes_with_collinear_edges() -> None:
+    """Shifted copies of a box: MMCV 1.6 gets some of these badly wrong (e.g. 0.31 for 0.90)."""
+    gen = torch.Generator().manual_seed(3)
+    base = _random_obb(500, seed=4, spread=1000.0).float()
+    shift = (torch.rand(500, generator=gen) - 0.5) * 0.6  # along the width, up to 30 %
+    moved = base.clone()
+    moved[:, 0] += shift * base[:, 2] * torch.cos(base[:, 4])
+    moved[:, 1] += shift * base[:, 2] * torch.sin(base[:, 4])
+    expected = (1 - shift.abs()) / (1 + shift.abs())  # overlap (1 - s) w h, union (1 + s) w h
+    ours = box_iou_rotated(base, moved, aligned=True)
+    torch.testing.assert_close(ours, expected, atol=2e-4, rtol=0)
