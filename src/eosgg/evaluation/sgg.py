@@ -47,25 +47,28 @@ DEFAULT_KS = (1000, 1500, 2000)
 """Cut-offs the legacy evaluation reports; the paper quotes K = 1500 and 2000."""
 
 
-def _pair_iou(boxes1: torch.Tensor, boxes2: torch.Tensor, pixel_offset: float) -> torch.Tensor:
-    """IoU of aligned box pairs.
+def _object_iou(gt_boxes: torch.Tensor, boxes: torch.Tensor, pixel_offset: float) -> torch.Tensor:
+    """IoU of every ground-truth box with every predicted box.
+
+    Oriented boxes go through :func:`~eosgg.ops.rotated.box_iou_rotated`, which only clips the
+    pairs whose enclosing boxes overlap, so a whole image costs little.
 
     Args:
-        boxes1: ``(n, 5)`` le90 or ``(n, 4)`` horizontal boxes.
-        boxes2: Boxes in the same format, ``(n, 5)`` or ``(n, 4)``.
+        gt_boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes.
+        boxes: ``(M, 5)`` or ``(M, 4)`` boxes in the same format.
         pixel_offset: Added to ``x2`` and ``y2`` of horizontal boxes before the IoU (``1``
             reproduces the legacy ``boxlist_iou``, whose widths are ``x2 - x1 + 1``).
 
     Returns:
-        ``(n,)`` IoU of ``boxes1[i]`` and ``boxes2[i]``, float32.
+        ``(N, M)`` IoU, float32.
     """
-    boxes1, boxes2 = boxes1.float(), boxes2.float()
-    if boxes1.shape[1] == 5:
-        return box_iou_rotated(boxes1, boxes2, aligned=True)
+    gt_boxes, boxes = gt_boxes.float(), boxes.float()
+    if gt_boxes.shape[1] == 5:
+        return box_iou_rotated(gt_boxes, boxes)
     if pixel_offset:
-        offset = boxes1.new_tensor([0.0, 0.0, pixel_offset, pixel_offset])
-        boxes1, boxes2 = boxes1 + offset, boxes2 + offset
-    return box_iou(boxes1, boxes2, aligned=True)
+        offset = boxes.new_tensor([0.0, 0.0, pixel_offset, pixel_offset])
+        gt_boxes, boxes = gt_boxes + offset, boxes + offset
+    return box_iou(gt_boxes, boxes)
 
 
 def match_relations(
@@ -140,9 +143,16 @@ def match_relations(
     g, r = same.nonzero(as_tuple=True)
     if not len(g):
         return ranks
-    hit = (_pair_iou(gt_boxes[gt_sub[g]], boxes[sub[r]], pixel_offset) >= iou_threshold) & (
-        _pair_iou(gt_boxes[gt_obj[g]], boxes[obj[r]], pixel_offset) >= iou_threshold
-    )
+    # IoU once per (ground-truth object, predicted object), for the objects of the relations
+    # and pairs only: dense images have millions of label-equal candidates.
+    gt_used = gt_relations[:, :2].unique()
+    used = pairs.unique()
+    gt_slot = torch.full((len(gt_boxes),), -1, dtype=torch.int64, device=device)
+    gt_slot[gt_used] = torch.arange(len(gt_used), device=device)
+    slot = torch.full((len(boxes),), -1, dtype=torch.int64, device=device)
+    slot[used] = torch.arange(len(used), device=device)
+    close = _object_iou(gt_boxes[gt_used], boxes[used], pixel_offset) >= iou_threshold
+    hit = close[gt_slot[gt_sub[g]], slot[sub[r]]] & close[gt_slot[gt_obj[g]], slot[obj[r]]]
     g, r = g[hit], r[hit]
     first = torch.full_like(ranks, len(pairs))
     first = first.scatter_reduce(0, g, r, reduce="amin")
