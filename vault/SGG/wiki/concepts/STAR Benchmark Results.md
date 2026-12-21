@@ -3,7 +3,7 @@ address: c-000006
 type: concept
 title: "STAR Benchmark Results"
 created: 2026-12-19
-updated: 2026-12-21T02:23+01:00
+updated: 2026-12-21T11:31+01:00
 status: developing
 tags:
   - concept
@@ -71,5 +71,8 @@ and SGDet gains explicitly, and they match.
 ## Reproduced in eosgg
 
 [[Phase 5 Evaluation]] scores the published weights with [[eosgg.evaluation]] on the test
-split. OBB RPCM PredCls gives MR / mMR / HMR @1500 = 64.00 / 41.17 / 50.11 against the
-paper's 64.23 / 41.24 / 50.23; the other runs are listed there.
+split (2026-12-21 11:31 +0100). Scene graphs match the paper within 0.23 points: HMR@1500
+is 50.11 (paper 50.23) for OBB PredCls, 37.81 (37.89) for OBB SGCls and 48.25 (48.33) for
+HBB PredCls. The OBB HOD-Net reaches 51.80 mAP against 55.9 on the same ground truth; part of
+the gap is the legacy half-resolution inference (cars, airplanes and boarding bridges fall
+short), and the rest is still open.

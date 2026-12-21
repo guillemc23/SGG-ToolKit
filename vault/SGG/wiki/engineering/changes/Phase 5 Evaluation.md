@@ -3,7 +3,7 @@ type: engineering
 title: "Phase 5 Evaluation"
 status: developing
 created: 2026-12-21T02:23+01:00
-updated: 2026-12-21T02:23+01:00
+updated: 2026-12-21T11:31+01:00
 tags:
   - engineering
   - changelog
@@ -59,6 +59,7 @@ Training moves to Phase 6 ([[ADR-0012 Evaluation scope and legacy metric definit
 | `15ee1b8` | 2026-12-21 01:58 +0100 | `feat: evaluate detections from the cli` |
 | `494b99c` | 2026-12-21 02:03 +0100 | `perf: compute relation-matching iou once per object pair` |
 | `d40ecd1` | 2026-12-21 02:23 +0100 | `docs: document evaluation in the readme` |
+| `0e04ff0` | 2026-12-21 11:30 +0100 | `docs: add sgcls, hbb predcls and hod-net test results to readme` |
 
 ## Parity with the legacy code
 
@@ -88,13 +89,51 @@ published checkpoints, full precision (no TF32), on the RTX PRO 5000 laptop GPU.
 | Run | Finished | K = 1500 / 2000: MR | mMR | HMR | Paper MR | Paper mMR | Paper HMR |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | OBB RPCM PredCls (`LOBB_RPCM_PredCls.pth`) | 2026-12-21 02:22 +0100 | 64.00 / 65.64 | 41.17 / 42.18 | 50.11 / 51.36 | 64.23 / 65.86 | 41.24 / 42.30 | 50.23 / 51.51 |
+| OBB RPCM SGCls (`LOBB_RPCM_SGCls.pth`) | 2026-12-21 02:47 +0100 | 51.19 / 52.60 | 29.97 / 30.78 | 37.81 / 38.84 | 51.29 / 52.72 | 30.04 / 30.85 | 37.89 / 38.92 |
+| HBB RPCM PredCls (`LHBB_RPCM_PredCls.pth`) | 2026-12-21 03:11 +0100 | 64.17 / 65.61 | 38.66 / 39.61 | 48.25 / 49.40 | 64.27 / 65.67 | 38.73 / 39.70 | 48.33 / 49.48 |
 
 - OBB PredCls: 264 images, none skipped; prediction took 32 min 35 s (the largest images,
   up to 23,456 × 22,480 px, are slow to read from the Windows drive); scoring took about
   10 s. Every metric is within 0.23 points of the paper, consistent with the different
   ground-truth source.
-- Queued at 2026-12-21 02:22 +0100: OBB SGCls, HBB PredCls, and the OBB HOD-Net detection
-  mAP (paper: 55.9). Their results are added here as they finish.
+- OBB SGCls (25 min) and HBB PredCls (24 min): 264 images, none skipped, every metric within
+  0.12 points of the paper. HBB with `--pixel-offset 1` (legacy `+1` widths) only moves
+  HMR@1000 from 46.54 to 46.55.
+
+### HOD-Net detection (2026-12-21 11:31 +0100)
+
+`eosgg detector predict` on the 264 test images (OBB HOD-Net, Swin-L, default settings), then
+`eosgg detector evaluate --split test`. A reboot stopped the run at 253 images at about 05:21;
+`--skip-existing` finished the last 11 at 11:04 (about 2 h 15 min in all).
+
+- **mAP 51.80** (VOC 2007, IoU 0.5) against the paper's **55.9**; area AP gives 52.00, so the
+  AP mode is not the cause.
+- The ground truth is not the cause either: the eosgg cache holds the same 43,828 test
+  objects, class by class, as the official `STAR_OBJ_TEST_ANO.zip` (labelme JSON).
+- No image is capped: the densest (0837) keeps 3,345 detections, and every file reaches the
+  0.05 score floor.
+- Per class against the paper: car 49.71 vs 66.4, airplane 80.81 vs 89.7, boarding bridge
+  49.99 vs 63.1, ship lock 27.27 vs 46.9; truck, bridge, runway and dock are on par or above.
+- **Cause, in part: half-resolution inference.** HOD-Net halves large images until they fit
+  a tile and runs full-resolution tiles only where a half-resolution tile holds a ship
+  ([[Phase 3 Detector]]); eosgg matches the legacy code here. A one-off check on every
+  8th test image (33 images, scratch script, not committed) ran the full branch on
+  full-resolution 1024 / 200 px windows:
+
+  | 33 test images | Legacy pyramid | Full resolution only | Both, merged (NMS 0.4) |
+  | --- | --- | --- | --- |
+  | mAP | 56.44 | 46.31 | 58.99 |
+  | airplane | 81.07 | 90.20 | 90.18 |
+  | boarding bridge | 50.59 | 75.23 | 72.45 |
+  | car | 67.83 | 63.62 | 64.50 |
+
+  Full resolution recovers airplanes and boarding bridges but loses the large objects
+  (runway, dams) that only the coarse levels see, and does not help cars. The car gap comes
+  from a few dense images (car AP is 67.8 on the subset, 49.7 on the whole split), so
+  resolution explains part of the gap but not all of it.
+- Still open: whether the paper scored 1024 px split patches (mmrotate's `DOTADataset` on
+  `test/annfiles/`, as the legacy config suggests) or used another checkpoint. Scoring
+  patches would need per-tile ground truth in `eosgg detector evaluate`.
 
 ## Deviations and open points
 

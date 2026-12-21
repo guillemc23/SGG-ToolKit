@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-21T02:23+01:00
+updated: 2026-12-21T11:31+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,19 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-21 11:31 +0100] engineering | Phase 5 test-split results: SGCls, HBB PredCls, HOD-Net mAP
+
+- Operation: `eng-phase-5-results`, on branch `feat/phase-5-evaluation` (PR #9).
+- OBB SGCls and HBB PredCls finished overnight; HMR@1500 = 37.81 and 48.25 (paper 37.89 and
+  48.33), every metric within 0.12 points. Recorded in [[Phase 5 Evaluation]] and
+  [[STAR Benchmark Results]]; README results table in `0e04ff0`.
+- OBB HOD-Net: a reboot stopped the run at 253 of 264 images; `--skip-existing` finished it.
+  mAP 51.80 vs the paper's 55.9. The ground truth matches the official test annotations
+  (43,828 objects) and no image is capped. On 33 test images, adding full-resolution windows
+  to the legacy half-resolution pyramid raises mAP from 56.44 to 58.99 (airplanes and
+  boarding bridges, not cars): resolution explains part of the gap. Patch-level scoring is
+  still untested.
 
 ## [2026-12-21 02:23 +0100] engineering | Phase 5 implemented: STAR evaluation metrics
 

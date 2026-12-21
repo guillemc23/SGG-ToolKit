@@ -70,7 +70,7 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/changes/Phase 4 Relation|Phase 4]]: PPG pair pruning and RPCM for OBB PredCls / SGCls, legacy parity with the published weights (started 2026-12-20 14:02, implemented 14:50, PR #5)
   - [[wiki/engineering/changes/Phase 4b SGDet|Phase 4b]]: OBB SGDet with the whole HOD-Net, legacy parity with the published SGDet weights (started 2026-12-20 15:03, implemented 16:02, PR #6)
   - [[wiki/engineering/changes/Phase 4c HBB|Phase 4c]]: horizontal-box HOD-Net and RPCM (PredCls, SGCls, SGDet), legacy parity with the published HBB weights (started 2026-12-20 17:34, implemented 18:59, PR #7)
-  - [[wiki/engineering/changes/Phase 5 Evaluation|Phase 5]]: STAR metrics (MR@K, mMR@K, HMR@K, detection mAP) matching the legacy code, test-split results vs the paper (started 2026-12-21 01:41, implemented 02:23, branch `feat/phase-5-evaluation`)
+  - [[wiki/engineering/changes/Phase 5 Evaluation|Phase 5]]: STAR metrics (MR@K, mMR@K, HMR@K, detection mAP) matching the legacy code, test-split results vs the paper: scene graphs within 0.23 points, HOD-Net 51.80 vs 55.9 mAP (started 2026-12-21 01:41, implemented 02:23, results 11:31, branch `feat/phase-5-evaluation`)
 
 ## Questions
 

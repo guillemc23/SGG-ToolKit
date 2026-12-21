@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-21T02:23+01:00
+updated: 2026-12-21T11:31+01:00
 tags:
   - meta
   - hot-cache
@@ -15,10 +15,11 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-21 02:23 +0100: [[Phase 5 Evaluation]] is implemented on `feat/phase-5-evaluation` (PRs #5-#7
-merged). [[eosgg.evaluation]] ports the STAR metrics: MR@K, mMR@K, HMR@K (exact against the
+2026-12-21 11:31 +0100: [[Phase 5 Evaluation]] is implemented on `feat/phase-5-evaluation` (PR #9;
+PRs #5-#7 merged). [[eosgg.evaluation]] ports the STAR metrics: MR@K, mMR@K, HMR@K (exact against the
 legacy `sgg_eval.py`) and VOC 2007 detection mAP (exact against mmrotate / mmdet). OBB RPCM
-PredCls on the test split: HMR@1500 50.11 vs the paper's 50.23. Training moved to Phase 6
+PredCls / SGCls and HBB PredCls on the test split are within 0.23 points of the paper
+(HMR@1500 50.11 / 37.81 / 48.25); OBB HOD-Net reaches 51.80 mAP vs 55.9. Training moved to Phase 6
 ([[ADR-0012 Evaluation scope and legacy metric definitions]]). 393 tests pass, plus 13
 local-only ones.
 
@@ -35,6 +36,11 @@ local-only ones.
 
 ## Recent Changes
 
+- 2026-12-21 11:31 +0100: Phase 5 test-split runs finished. Scene graphs match the paper; the
+  OBB HOD-Net gives 51.80 vs 55.9 mAP on the same ground truth. The legacy pyramid starts at
+  half resolution (full resolution only around ships): adding full-resolution windows gives
+  +2.5 mAP on 33 images (airplanes, boarding bridges), not cars. Open: patch-level scoring.
+  Next: PR #9 review, then training (Phase 6) and SGDet memory chunking.
 - 2026-12-21 02:23 +0100: Phase 5 done for evaluation. `eosgg sgg evaluate`, `eosgg detector
   evaluate`, `predict --split` and `--skip-existing`. MMCV 1.6's rotated IoU is also wrong for
   exactly same-shape boxes with collinear edges (not met by real detections). OBB SGCls, HBB
@@ -79,9 +85,10 @@ local-only ones.
 
 ## Active Threads
 
-- Next: the user reviews PR #5 (Phase 4) and the Phase 4b PR. Then HBB checkpoints
-  (Phase 4c: horizontal HOD-Net, `PPG_HBB`, HBB geometry) or evaluation (Phase 5). SGDet on
-  dense images needs pair chunking in RPCM (`perf:`).
+- Next: the user reviews PR #9 (Phase 5). Then training (Phase 6). SGDet on dense images
+  needs pair chunking in RPCM (`perf:`).
+- HOD-Net mAP gap (51.80 vs 55.9): half-resolution inference explains part of it; still to
+  check whether the paper scored 1024 px split patches.
 - Converted weights (git-ignored): `checkpoints/hodnet_obb_swin_l.pt`, `rpcm_{predcls,sgcls,sgdet}.pt`, from
   `/mnt/d/star/weights/`.
 - Dataset: `/mnt/d/star`; cache via `eosgg data prepare-annotations`.
