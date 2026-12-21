@@ -144,7 +144,7 @@ class DetectionMetrics:
         recall: ``(C,)`` recall with every detection kept.
         num_gts: ``(C,)`` ground-truth objects of each class.
         num_dets: ``(C,)`` detections of each class.
-        num_images: Images evaluated.
+        num_images: Images (or patches) evaluated, one per update.
     """
 
     mean_ap: float
@@ -154,11 +154,13 @@ class DetectionMetrics:
     num_dets: list[int]
     num_images: int
 
-    def summary(self, classes: list[str] | None = None) -> str:
+    def summary(self, classes: list[str] | None = None, unit: str = "images") -> str:
         """Format a per-class table and the mAP (percentages).
 
         Args:
             classes: Names of classes 1 to C; numbers are printed when ``None``.
+            unit: What each evaluated item is, for the count on the last line (``"images"``,
+                or ``"patches"`` when every update was one patch).
 
         Returns:
             The table, one class per line, then the mAP.
@@ -173,7 +175,7 @@ class DetectionMetrics:
                 f"{name:<{width}}  {gts:>6}  {dets:>7}  {100 * recall:>6.2f}  {100 * ap:>6.2f}"
             )
         lines.append(f"{'mAP':<{width}}  {'':>6}  {'':>7}  {'':>6}  {100 * self.mean_ap:>6.2f}")
-        lines.append(f"{self.num_images} images")
+        lines.append(f"{self.num_images} {unit}")
         return "\n".join(lines)
 
 

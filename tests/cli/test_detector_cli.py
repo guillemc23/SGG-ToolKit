@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 from PIL import Image
 from tests.conftest import MiniStar
@@ -77,6 +78,25 @@ def test_convert_and_predict(tmp_path: Path) -> None:
     assert dets["classes"] == list(CLASSES)
     result = runner.invoke(app, [*args, "--skip-existing"])
     assert result.exit_code == 0 and "scene.png" not in result.output
+
+    patch_args = [*args[:5], str(tmp_path / "patches"), *args[6:-1]]
+    patch_args += ["--patches", "--patch-size", "64", "--patch-gap", "16"]
+    result = runner.invoke(app, patch_args)
+    assert result.exit_code == 0, result.output
+    assert "in 6 patches" in result.output
+    dets = torch.load(tmp_path / "patches" / "scene.pt", weights_only=True)
+    # 120 x 96: x starts 0, 48, 56 and y starts 0, 32.
+    assert dets["patches"][:, :2].tolist() == [
+        [0, 0],
+        [0, 32],
+        [48, 0],
+        [48, 32],
+        [56, 0],
+        [56, 32],
+    ]
+    assert dets["patch_index"].shape == dets["scores"].shape
+    assert dets["patch_index"].tolist() == sorted(dets["patch_index"].tolist())
+    assert int(dets["patch_index"].max()) < 6
 
 
 def test_hbb_convert_and_predict(tmp_path: Path) -> None:
@@ -189,3 +209,47 @@ def test_evaluate(tmp_path: Path) -> None:
     assert result.exit_code == 0 and json.loads(report.read_text())["mean_ap"] == 1.0
     result = runner.invoke(app, [*args[:-2], "--split", "train"])
     assert result.exit_code == 1 and "do not cover the train split" in result.output
+
+
+def test_evaluate_patches(tmp_path: Path) -> None:
+    cache = _cache(tmp_path / "star.h5")
+    record = read_cache(cache)[1][1]
+    gt = ground_truth_boxes(record, "obb")
+    out = tmp_path / "dets"
+    out.mkdir()
+    # Ship 0 and the boat lie in patch 0, ship 1 in patch 1 (only 25% of it is in patch 0).
+    # Patch 1 also finds ship 0, which is not its object: a false positive ranked second.
+    torch.save(
+        {
+            "boxes": torch.stack((gt[0], gt[2], gt[1], gt[0])),
+            "labels": torch.tensor([1, 2, 1, 1]),
+            "scores": torch.tensor([0.9, 0.7, 0.8, 0.85]),
+            "patches": torch.tensor([[0, 0, 60, 80], [40, 0, 100, 80]]),
+            "patch_index": torch.tensor([0, 0, 1, 1]),
+        },
+        out / "0001.pt",
+    )
+    report = tmp_path / "map.json"
+    args = ["detector", "evaluate", str(out), "--annotations", str(cache), "--split", "test",
+            "--output", str(report)]  # fmt: skip
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert "2 patches" in result.output and "from 1 images" in result.output
+    metrics = json.loads(report.read_text())
+    assert metrics["patches"] is True and metrics["iof_threshold"] == 0.7
+    ship = metrics["classes"]["ship"]
+    assert ship["num_gts"] == 2 and ship["recall"] == 1.0
+    # 11-point AP: precision 1 up to recall 0.5, then 2/3.
+    assert ship["ap"] == pytest.approx((6 + 5 * 2 / 3) / 11)
+    assert metrics["classes"]["boat"]["ap"] == 1.0
+
+    # With a lower IoF, ship 1 also belongs to patch 0, where it is missed.
+    result = runner.invoke(app, [*args, "--iof-threshold", "0.2"])
+    assert result.exit_code == 0, result.output
+    ship = json.loads(report.read_text())["classes"]["ship"]
+    assert ship["num_gts"] == 3 and ship["recall"] == pytest.approx(2 / 3)
+
+    torch.save({"boxes": gt, "labels": torch.tensor([1, 1, 2]), "scores": torch.ones(3)},
+               out / "0000.pt")  # fmt: skip
+    result = runner.invoke(app, ["detector", "evaluate", str(out), "--annotations", str(cache)])
+    assert result.exit_code == 1 and "mixes whole-image and patch detections" in result.output
