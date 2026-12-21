@@ -9,6 +9,8 @@ import torch
 import typer
 from PIL import Image
 
+from eosgg.cli.common import annotated_predictions
+from eosgg.data.star import ground_truth_boxes
 from eosgg.data.star_annotations import Split, StarImage, read_cache
 from eosgg.evaluation.sgg import DEFAULT_KS, SceneGraphEvaluator
 from eosgg.models.convert import load_mmdet_checkpoint
@@ -16,7 +18,6 @@ from eosgg.models.detectors.two_stage import BoxType
 from eosgg.models.relation.head import SceneGraph
 from eosgg.models.relation.pairs import allowed_class_pairs
 from eosgg.models.sgg import SceneGraphGenerator, load_rpcm_checkpoint, load_sgg, save_sgg
-from eosgg.ops.obb import poly2obb_min_area
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -265,39 +266,22 @@ def evaluate(
             ``split`` is given and the predictions do not cover it exactly.
     """
     vocab, images = read_cache(annotations)
-    by_stem = {Path(im.file_name).stem: im for im in images if im.file_name}
-    files = sorted(predictions.glob("*.pt"))
-    unknown = [f.name for f in files if f.stem not in by_stem]
-    if not files or unknown:
-        message = f"not annotated: {', '.join(unknown)}" if unknown else "no .pt files found"
-        typer.echo(message, err=True)
-        raise typer.Exit(code=1)
-    if split is not None:
-        expected = {stem for stem, im in by_stem.items() if im.split == split}
-        found = {f.stem for f in files}
-        if found != expected:
-            typer.echo(
-                f"the predictions do not cover the {split} split: {len(expected - found)} "
-                f"missing, {len(found - expected)} from other splits",
-                err=True,
-            )
-            raise typer.Exit(code=1)
+    files = annotated_predictions(predictions, images, split)
     evaluator = SceneGraphEvaluator(
         vocab.num_predicates,
         ks=tuple(k) if k else DEFAULT_KS,
         iou_threshold=iou_threshold,
         pixel_offset=pixel_offset,
     )
-    for path in files:
+    for path, record in files:
         graph = torch.load(path, map_location="cpu", weights_only=False)
-        record = by_stem[path.stem]
         box_type: BoxType = "obb" if graph["boxes"].shape[-1] == 5 else "hbb"
         evaluator.update(
             graph["boxes"],
             graph["labels"],
             graph["pairs"],
             graph["predicates"],
-            _ground_truth_boxes(record, box_type),
+            ground_truth_boxes(record, box_type),
             torch.from_numpy(record.labels),
             torch.from_numpy(record.relations),
         )
@@ -349,7 +333,7 @@ def _predict_one(
     """
     with Image.open(dataset_root / record.file_name) as im:
         pixels = torch.from_numpy(np.asarray(im.convert("RGB")).copy()).permute(2, 0, 1)
-    boxes = _ground_truth_boxes(record, model.box_type)
+    boxes = ground_truth_boxes(record, model.box_type)
     labels = torch.from_numpy(record.labels)
     if model.task == "sgdet":
         matched = gt_filter and model.box_type == "hbb"
@@ -365,21 +349,3 @@ def _predict_one(
         labels if gt_filter else None,
     )
     return graph, objects
-
-
-def _ground_truth_boxes(record: StarImage, box_type: BoxType) -> torch.Tensor:
-    """Ground-truth boxes of an image in a model's box type.
-
-    Args:
-        record: The image's annotations.
-        box_type: ``"obb"`` or ``"hbb"``.
-
-    Returns:
-        ``(N, 5)`` le90 minimum-area rectangles of the polygons, or ``(N, 4)`` boxes
-        ``(x1, y1, x2, y2)`` enclosing them; float32, image pixels.
-    """
-    polygons = torch.from_numpy(record.polygons)
-    if box_type == "obb":
-        return poly2obb_min_area(polygons).float()
-    points = polygons.reshape(-1, 4, 2)
-    return torch.cat((points.amin(dim=1), points.amax(dim=1)), dim=1).float()
