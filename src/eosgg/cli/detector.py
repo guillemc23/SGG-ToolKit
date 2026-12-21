@@ -1,15 +1,19 @@
-"""``eosgg detector``: convert HOD-Net checkpoints and detect objects in images."""
+"""``eosgg detector``: convert HOD-Net checkpoints, detect objects and evaluate detections."""
 
+import json
 import logging
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import numpy as np
 import torch
 import typer
 from PIL import Image
 
-from eosgg.data.star_annotations import read_cache
+from eosgg.cli.common import annotated_predictions
+from eosgg.data.star import ground_truth_boxes
+from eosgg.data.star_annotations import Split, read_cache
+from eosgg.evaluation.detection import DetectionEvaluator
 from eosgg.models.convert import load_hodnet, load_mmdet_checkpoint, save_hodnet
 
 app = typer.Typer(no_args_is_help=True, rich_markup_mode=None, help="Run the HOD-Net detector.")
@@ -79,6 +83,9 @@ def predict(
         "cuda" if torch.cuda.is_available() else "cpu"
     ),
     score_thr: Annotated[float, typer.Option(help="Drop detections scoring below this.")] = 0.0,
+    skip_existing: Annotated[
+        bool, typer.Option(help="Skip images whose detections file already exists.")
+    ] = False,
     tf32: Annotated[
         bool,
         typer.Option(
@@ -101,14 +108,106 @@ def predict(
         output: Output folder.
         device: Torch device.
         score_thr: Minimum score kept.
+        skip_existing: Skip images with an existing output file (to resume a long run).
         tf32: Allow TF32 in cuDNN convolutions and CUDA matmuls.
     """
+    if skip_existing:
+        images = [p for p in images if not (output / f"{p.stem}.pt").exists()]
     previous = (torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32)
     torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = tf32
     try:
         _predict(checkpoint, images, output, device, score_thr)
     finally:
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = previous
+
+
+@app.command(
+    help=(
+        "Score the detections written by 'eosgg detector predict' against the annotations: "
+        "per-class AP and mAP, by default PASCAL VOC 2007 (11-point AP) at IoU 0.5 as in the "
+        "STAR benchmark. Ground-truth boxes take the box type of the detections."
+    )
+)
+def evaluate(
+    detections: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, help="Folder of detection .pt files."),
+    ],
+    annotations: Annotated[
+        Path,
+        typer.Option(exists=True, dir_okay=False, help="eosgg annotation cache (.h5)."),
+    ],
+    split: Annotated[
+        Split | None,
+        typer.Option(help="Require detections for every image of this split, and only those."),
+    ] = None,
+    iou_threshold: Annotated[float, typer.Option(help="Smallest IoU of a true positive.")] = 0.5,
+    mode: Annotated[
+        Literal["11points", "area"],
+        typer.Option(help="AP interpolation: VOC 2007 11 points, or the area under the curve."),
+    ] = "11points",
+    pixel_offset: Annotated[
+        float,
+        typer.Option(
+            help="Add this to x2 and y2 of horizontal boxes before the IoU (1: mmdet's "
+            "use_legacy_coordinate)."
+        ),
+    ] = 0.0,
+    output: Annotated[
+        Path | None, typer.Option(dir_okay=False, help="Also write the metrics to this JSON file.")
+    ] = None,
+) -> None:
+    """Evaluate detections.
+
+    Args:
+        detections: Folder of ``<image stem>.pt`` files from ``predict``.
+        annotations: Annotation cache.
+        split: Split that the detections must cover exactly.
+        iou_threshold: IoU of a true positive.
+        mode: AP interpolation.
+        pixel_offset: Legacy horizontal-box width offset.
+        output: JSON file for the metrics.
+    """
+    vocab, images = read_cache(annotations)
+    files = annotated_predictions(detections, images, split)
+    evaluator = DetectionEvaluator(
+        vocab.num_classes, iou_threshold=iou_threshold, mode=mode, pixel_offset=pixel_offset
+    )
+    for path, record in files:
+        det = torch.load(path, map_location="cpu", weights_only=False)
+        box_type: Literal["obb", "hbb"] = "obb" if det["boxes"].shape[-1] == 5 else "hbb"
+        evaluator.update(
+            det["boxes"],
+            det["labels"],
+            det["scores"],
+            ground_truth_boxes(record, box_type),
+            torch.from_numpy(record.labels),
+        )
+    metrics = evaluator.compute()
+    classes = list(vocab.classes[1:])
+    typer.echo(metrics.summary(classes))
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        result = {
+            "mean_ap": metrics.mean_ap,
+            "classes": {
+                name: {"ap": ap, "recall": recall, "num_gts": gts, "num_dets": dets}
+                for name, ap, recall, gts, dets in zip(
+                    classes,
+                    metrics.ap,
+                    metrics.recall,
+                    metrics.num_gts,
+                    metrics.num_dets,
+                    strict=True,
+                )
+            },
+            "num_images": metrics.num_images,
+            "iou_threshold": iou_threshold,
+            "mode": mode,
+            "pixel_offset": pixel_offset,
+        }
+        output.write_text(json.dumps(result, indent=2) + "\n")
+        typer.echo(f"wrote {output}")
 
 
 def _predict(

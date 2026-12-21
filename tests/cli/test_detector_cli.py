@@ -1,5 +1,6 @@
 """Tests for ``eosgg detector`` on a tiny HOD-Net checkpoint built from the legacy fixture."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,8 @@ from tests.models import detector_fixture as fx
 from typer.testing import CliRunner
 
 from eosgg.cli.main import app
+from eosgg.data.star import ground_truth_boxes
+from eosgg.data.star_annotations import StarImage, Vocabulary, read_cache, write_cache
 from eosgg.models.convert import EOSGG_HODNET_FORMAT, infer_config, load_hodnet
 from eosgg.models.detectors.hodnet import HBB_HODNET
 
@@ -72,6 +75,8 @@ def test_convert_and_predict(tmp_path: Path) -> None:
     dets = torch.load(out / "scene.pt", weights_only=True)
     assert dets["boxes"].shape[1] == 5 and dets["class_logits"].shape[1] == 6
     assert dets["classes"] == list(CLASSES)
+    result = runner.invoke(app, [*args, "--skip-existing"])
+    assert result.exit_code == 0 and "scene.png" not in result.output
 
 
 def test_hbb_convert_and_predict(tmp_path: Path) -> None:
@@ -124,3 +129,63 @@ def test_convert_rejects_mismatched_vocabulary(tmp_path: Path, mini_star: MiniSt
     )
     assert result.exit_code == 1
     assert "do not match" in result.output
+
+
+def _cache(path: Path) -> Path:
+    """Annotation cache: image 0 (train) and image 1 (test), three objects each."""
+    polygons = np.array(
+        [
+            [10, 10, 40, 10, 40, 25, 10, 25],
+            [50, 30, 90, 30, 90, 50, 50, 50],
+            [20, 50, 35, 50, 35, 75, 20, 75],
+        ],
+        dtype=np.float64,
+    )
+    images = [
+        StarImage(
+            image_id=i,
+            width=100,
+            height=80,
+            split=split,  # type: ignore[arg-type]
+            file_name=f"STAR-object/{split}/{i:04d}.png",
+            polygons=polygons,
+            labels=np.array([1, 1, 2]),
+            relations=np.zeros((0, 3), dtype=np.int64),
+        )
+        for i, split in enumerate(("train", "test"))
+    ]
+    write_cache(Vocabulary(("__background__", *CLASSES), ("__background__", "over")), images, path)
+    return path
+
+
+def test_evaluate(tmp_path: Path) -> None:
+    cache = _cache(tmp_path / "star.h5")
+    record = read_cache(cache)[1][1]
+    out = tmp_path / "dets"
+    out.mkdir()
+    gt = ground_truth_boxes(record, "obb")
+    # Both ships found (one twice, the duplicate scoring lowest), the boat labelled a crane.
+    boxes = torch.cat((gt, gt[:1]))
+    torch.save(
+        {"boxes": boxes, "labels": torch.tensor([1, 1, 3, 1]),
+         "scores": torch.tensor([0.9, 0.8, 0.7, 0.6])},
+        out / "0001.pt",
+    )  # fmt: skip
+    report = tmp_path / "map.json"
+    args = ["detector", "evaluate", str(out), "--annotations", str(cache), "--split", "test",
+            "--output", str(report)]  # fmt: skip
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    metrics = json.loads(report.read_text())
+    assert metrics["classes"]["ship"] == {"ap": 1.0, "recall": 1.0, "num_gts": 2, "num_dets": 3}
+    assert metrics["classes"]["boat"]["ap"] == 0.0 and metrics["classes"]["crane"]["num_gts"] == 0
+    assert metrics["mean_ap"] == 0.5  # ship and boat have ground truth
+    assert "mAP" in result.output and "50.00" in result.output
+
+    hbb = ground_truth_boxes(record, "hbb")
+    torch.save({"boxes": hbb, "labels": torch.tensor([1, 1, 2]), "scores": torch.ones(3)},
+               out / "0001.pt")  # fmt: skip
+    result = runner.invoke(app, [*args, "--mode", "area"])
+    assert result.exit_code == 0 and json.loads(report.read_text())["mean_ap"] == 1.0
+    result = runner.invoke(app, [*args[:-2], "--split", "train"])
+    assert result.exit_code == 1 and "do not cover the train split" in result.output
