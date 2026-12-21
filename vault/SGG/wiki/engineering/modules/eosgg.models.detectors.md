@@ -3,7 +3,7 @@ type: module
 title: "eosgg.models.detectors"
 status: stable
 created: 2026-12-20T13:55+01:00
-updated: 2026-12-20T13:55+01:00
+updated: 2026-12-20T14:55+01:00
 tags:
   - engineering
   - module
@@ -11,6 +11,8 @@ tags:
   - detector
   - obb
 related:
+  - "[[eosgg.models.relation]]"
+  - "[[Phase 4 Relation]]"
   - "[[Phase 3 Detector]]"
   - "[[ADR-0008 Detector port and checkpoint conversion]]"
   - "[[HOD-Net]]"
@@ -107,3 +109,10 @@ it is opt-in (`--tf32`).
   is an mmrotate property and is documented by a test.
 - Tile windows are enumerated row-major (legacy: column-major). This only matters for exact
   score ties during merging.
+
+## Addition: shared box-head embeddings (Phase 4, 2026-12-20 14:24 +0100, `cab0968`)
+
+`RotatedBBoxHead.shared(roi_features)` returns the `(K, fc_out_channels)` output of the two
+shared FC layers (4096-d for HOD-Net); `forward` now calls it before the classifier and
+regressor. The relation head ([[eosgg.models.relation]]) uses it for object and union features,
+as the legacy relation head reads them from the detector's RoI head.

@@ -237,10 +237,24 @@ class RotatedBBoxHead(nn.Module):
             ``(class_logits, deltas)`` of shapes ``(K, num_classes + 1)`` (background first)
             and ``(K, 5)`` (normalised :class:`DeltaXYWHACoder` deltas).
         """
+        x = self.shared(roi_features)
+        return self.fc_cls(x), self.fc_reg(x)
+
+    def shared(self, roi_features: torch.Tensor) -> torch.Tensor:
+        """Embed RoIs with the shared fully connected layers.
+
+        The relation head reuses these embeddings as object and union-region features.
+
+        Args:
+            roi_features: ``(K, C, S, S)`` pooled features.
+
+        Returns:
+            ``(K, fc_channels)`` embeddings (after the last ReLU).
+        """
         x = roi_features.flatten(1)
         for fc in self.shared_fcs:
             x = F.relu(fc(x))
-        return self.fc_cls(x), self.fc_reg(x)
+        return x
 
 
 def multiclass_nms_rotated(

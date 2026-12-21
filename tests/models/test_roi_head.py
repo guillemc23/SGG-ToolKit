@@ -26,6 +26,17 @@ def test_forward_matches_mmrotate() -> None:
     torch.testing.assert_close(deltas, data["roi/bbox_pred"], atol=1e-4, rtol=1e-4)
 
 
+def test_shared_features_feed_both_branches() -> None:
+    head = fx.tiny_roi_head()
+    features = torch.randn(3, 16, 7, 7)
+    with torch.no_grad():
+        shared = head.bbox_head.shared(features)
+        logits, deltas = head.bbox_head(features)
+    assert (shared >= 0).all()
+    torch.testing.assert_close(logits, head.bbox_head.fc_cls(shared))
+    torch.testing.assert_close(deltas, head.bbox_head.fc_reg(shared))
+
+
 def test_detections_match_mmrotate() -> None:
     data = fx.load()
     head = fx.tiny_roi_head()

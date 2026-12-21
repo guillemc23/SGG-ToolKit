@@ -144,34 +144,41 @@ def poly2obb(polys: torch.Tensor) -> torch.Tensor:
 
 
 def poly2obb_min_area(polys: torch.Tensor) -> torch.Tensor:
-    """Fit the minimum-area rectangle around 4-point polygons, as le90 oriented boxes.
+    """Fit the minimum-area rectangle around point sets, as le90 oriented boxes.
 
-    This is a pure-torch replacement for mmrotate's ``poly2obb_np_le90`` (cv2
-    ``minAreaRect``). The minimum-area rectangle of a convex polygon has a side along one of
-    its hull edges; for four points every hull edge joins two of them, so the six point-pair
-    directions are tried and the smallest enclosing rectangle is kept. Unlike :func:`poly2obb`
-    it does not depend on corner order and stays tight for skewed or concave quadrilaterals.
-    When two directions give the same area (for example a square), the first one wins, which
-    may differ from cv2's choice in orientation but not in area.
+    This is a pure-torch replacement for cv2 ``minAreaRect`` as used by mmrotate's
+    ``poly2obb_np_le90`` (4 points) and by the legacy relation head's union boxes (8 points).
+    The minimum-area rectangle of a convex polygon has a side along one of its hull edges, and
+    every hull edge joins two of the points, so all point-pair directions are tried and the
+    smallest enclosing rectangle is kept (directions that are not hull edges only give larger
+    rectangles). Unlike :func:`poly2obb` it does not depend on point order and stays tight for
+    skewed or concave quadrilaterals. When two directions give the same area (for example a
+    square), the first one wins, which may differ from cv2's choice in orientation but not in
+    area.
 
     Args:
-        polys: Polygons of shape ``(..., 8)`` as ``(x1, y1, ..., x4, y4)``, in any corner order.
+        polys: Point sets of shape ``(..., 2 * K)`` as ``(x1, y1, ..., xK, yK)`` with
+            ``K >= 2``, in any order (4-point polygons are ``(..., 8)``).
 
     Returns:
         Oriented boxes of shape ``(..., 5)`` as ``(cx, cy, w, h, angle)`` in the le90
         convention.
 
     Raises:
-        ValueError: If the last dimension is not of size 8.
+        ValueError: If the last dimension is odd or smaller than 4.
     """
-    _check_last_dim(polys, 8, "polys")
-    pts = polys.unflatten(-1, (4, 2))  # (..., 4, 2)
-    first, second = torch.triu_indices(4, 4, 1, device=polys.device)
-    edges = pts[..., second, :] - pts[..., first, :]  # (..., 6, 2)
-    angles = torch.atan2(edges[..., 1], edges[..., 0])  # (..., 6)
-    cos, sin = torch.cos(angles)[..., None], torch.sin(angles)[..., None]  # (..., 6, 1)
-    x, y = pts[..., None, :, 0], pts[..., None, :, 1]  # (..., 1, 4)
-    u = x * cos + y * sin  # coordinates along each direction, (..., 6, 4)
+    if polys.shape[-1] % 2 or polys.shape[-1] < 4:
+        raise ValueError(
+            f"polys must have an even last dimension of at least 4, got {tuple(polys.shape)}"
+        )
+    num_points = polys.shape[-1] // 2
+    pts = polys.unflatten(-1, (num_points, 2))  # (..., K, 2)
+    first, second = torch.triu_indices(num_points, num_points, 1, device=polys.device)
+    edges = pts[..., second, :] - pts[..., first, :]  # (..., D, 2), D = K(K-1)/2 directions
+    angles = torch.atan2(edges[..., 1], edges[..., 0])  # (..., D)
+    cos, sin = torch.cos(angles)[..., None], torch.sin(angles)[..., None]  # (..., D, 1)
+    x, y = pts[..., None, :, 0], pts[..., None, :, 1]  # (..., 1, K)
+    u = x * cos + y * sin  # coordinates along each direction, (..., D, K)
     v = y * cos - x * sin
     u_min, u_max = u.amin(dim=-1), u.amax(dim=-1)
     v_min, v_max = v.amin(dim=-1), v.amax(dim=-1)
@@ -181,7 +188,7 @@ def poly2obb_min_area(polys: torch.Tensor) -> torch.Tensor:
         """Select the value of the best direction.
 
         Args:
-            values: Per-direction values of shape ``(..., 6)``.
+            values: Per-direction values of shape ``(..., D)``.
 
         Returns:
             Values of shape ``(...)``.

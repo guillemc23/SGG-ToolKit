@@ -3,13 +3,15 @@ type: module
 title: "eosgg.cli"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T13:58+01:00
+updated: 2026-12-20T14:55+01:00
 tags:
   - engineering
   - module
   - cli
   - typer
 related:
+  - "[[eosgg.models.sgg]]"
+  - "[[Phase 4 Relation]]"
   - "[[ADR-0005 Typer for command-line interfaces]]"
   - "[[eosgg.data.star]]"
   - "[[Phase 2 Data]]"
@@ -59,3 +61,26 @@ uv run eosgg detector predict checkpoints/hodnet_obb_swin_l.pt image1.png image2
 - `--tf32` (added 2026-12-20 13:54 +0100, `880f1a5`) allows TF32 for convolutions and
   matmuls. It is off by default because it shifts scores by about 1e-3 and can add or drop
   detections at the score threshold. The command restores the previous setting when it ends.
+
+## Scene graph commands (Phase 4, 2026-12-20 14:50 +0100, `3c46293`)
+
+```bash
+uv run eosgg sgg convert /mnt/d/star/weights/LOBB_RPCM_PredCls.pth checkpoints/rpcm_predcls.pt \
+    --annotations data/processed/star_sgg.h5 --task predcls                     # 16 s, 2.0 GB
+uv run eosgg sgg predict checkpoints/rpcm_predcls.pt /mnt/d/star/STAR/STAR \
+    --annotations data/processed/star_sgg.h5 --image 0701.png --image 0717.png \
+    --output outputs/scene_graphs [--device cuda] [--no-gt-filter] [--min-side 2] [--top 5] [--tf32]
+```
+
+- `convert` checks the checkpoint's class names against the annotation cache, derives the
+  allowed class pairs from its train split and writes the `eosgg-sgg-v1` format
+  ([[eosgg.models.sgg]]). `--task` (`predcls` or `sgcls`) must be the task the checkpoint was trained for; the
+  file does not record it, so it is not checked, and it sets the number of graph steps.
+- `predict` reads each named image's ground-truth boxes (and labels) from the cache, runs the
+  model and writes `<output>/<stem>.pt` with the `SceneGraph` fields plus `objects` (indices
+  of the kept annotations), `classes` and `predicate_names`; it prints the `--top` triplets.
+  `--gt-filter` (default) lets the SGCls pair filters read the ground-truth classes, as the
+  legacy evaluation does ([[ADR-0009 Relation head port and legacy-exact preprocessing]]).
+  `--min-side 2` drops boxes the legacy DOTA loader drops (default 0, keep all). TF32 is off
+  unless `--tf32`, and the previous setting is restored.
+- Tested in CI with a tiny mmrotate-layout checkpoint (`tests/cli/test_sgg_cli.py`).

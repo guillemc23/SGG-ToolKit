@@ -85,6 +85,35 @@ model = load_hodnet(Path("checkpoints/hodnet_obb_swin_l.pt")).cuda()
 det = model.detect(image)  # image: (3, H, W) RGB, 0-255; det.boxes: (N, 5) le90, labels from 1
 ```
 
+## Scene graph generation
+
+The STAR toolkit's RPCM relation model, with PPG pair pruning, runs from its published
+checkpoints in two settings: **PredCls** (ground-truth boxes and labels) and **SGCls**
+(ground-truth boxes, predicted labels). Predicted-box SGDet comes later.
+
+```bash
+# Convert once per task (about 20 s): detector, pair pruning and relation head in one file
+uv run eosgg sgg convert /path/to/LOBB_RPCM_PredCls.pth checkpoints/rpcm_predcls.pt \
+    --annotations data/processed/star_sgg.h5 --task predcls
+# Predict: one <image stem>.pt per image with pairs, predicates and triplet scores
+uv run eosgg sgg predict checkpoints/rpcm_predcls.pt /path/to/STAR --image 0701.png \
+    --annotations data/processed/star_sgg.h5 --output outputs/scene_graphs
+```
+
+`predict` prints the top triplets (for example `crane over dock`). An image takes about 3 s on a
+recent GPU. Image resizing, pair pruning and layout masks reproduce the legacy toolkit
+bit-for-bit, so the predicted predicates match it. From Python:
+
+```python
+from pathlib import Path
+
+from eosgg.models.sgg import load_sgg
+
+model, classes, predicates = load_sgg(Path("checkpoints/rpcm_predcls.pt"))
+graph = model.cuda()(image, boxes, labels)  # boxes: (N, 5) le90 in image pixels, labels from 1
+graph.pairs, graph.predicates, graph.triple_scores  # (P, 2), (P,), (P,), best triplet first
+```
+
 ## Development
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing. In short:
@@ -103,7 +132,7 @@ vault under `vault/SGG/`.
 1. Box structures and pure-PyTorch rotated ops (IoU, NMS, RoIAlignRotated)
 2. STAR dataset, transforms and large-image patching
 3. Oriented detector (Swin-L + Oriented R-CNN), with a converter for the published checkpoints
-4. Pair pruning (PPG) and relationship heads (RPCM, Motifs, ...)
+4. Pair pruning (PPG) and relationship heads (RPCM done for PredCls/SGCls; SGDet, Motifs, ...)
 5. Training engine and SGG evaluation; `legacy/` is then removed
 
 ## Acknowledgements

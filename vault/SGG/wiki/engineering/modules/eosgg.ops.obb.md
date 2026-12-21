@@ -3,13 +3,14 @@ type: module
 title: "eosgg.ops.obb"
 status: stable
 created: 2026-12-20T02:11+01:00
-updated: 2026-12-20T03:05+01:00
+updated: 2026-12-20T14:55+01:00
 tags:
   - engineering
   - module
   - ops
   - obb
 related:
+  - "[[Phase 4 Relation]]"
   - "[[ADR-0006 Box coordinate and angle conventions]]"
   - "[[eosgg.ops.rotated]]"
   - "[[eosgg.structures.box_list]]"
@@ -47,6 +48,11 @@ directions and regularises the result to le90. It is a pure-torch replacement fo
 - The rectangle area matches cv2 to within 1e-4 on the parity fixture (and 1.5e-4 on 20k real
   STAR polygons). Orientation differs only when two directions give the same area.
 - Tested: exact on rectangles, independent of corner order, always encloses the polygon.
+
+- **Any number of points (2026-12-20 14:24 +0100, `9bb3305`).** `poly2obb_min_area` now takes
+  `(..., 2K)` coordinates for any `K ≥ 2`, so it also fits the Phase 4 union boxes (the
+  rectangle around both boxes' 8 corners, legacy `cv2.minAreaRect`); see
+  [[eosgg.models.relation]].
 
 ## Legacy source
 
