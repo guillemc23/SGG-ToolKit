@@ -1,5 +1,6 @@
 """Tests for ``eosgg sgg`` on a tiny RPCM checkpoint (legacy key layout, random weights)."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -280,7 +281,7 @@ def test_hbb_sgdet_predict_matches_ground_truth(
     assert torch.equal(graph["boxes"], boxes)
 
 
-def test_predict_split_and_skip_existing(tmp_path: Path) -> None:
+def test_predict_split_then_evaluate(tmp_path: Path) -> None:
     source = _rpcm_checkpoint(tmp_path / "rpcm.pth")
     cache = _annotations(tmp_path)
     converted = tmp_path / "sgg.pt"
@@ -295,6 +296,42 @@ def test_predict_split_and_skip_existing(tmp_path: Path) -> None:
     assert sorted(p.name for p in out.iterdir()) == ["0001.pt"]  # the test split only
     result = runner.invoke(app, [*args, "--skip-existing"])
     assert result.exit_code == 0 and "0001.png" not in result.output
+
+    report = tmp_path / "metrics.json"
+    args = ["sgg", "evaluate", str(out), "--annotations", str(cache), "--split", "test",
+            "--k", "1", "--k", "6", "--output", str(report), "--per-predicate"]  # fmt: skip
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert "HMR" in result.output and "1 images, 0 skipped" in result.output
+    metrics = json.loads(report.read_text())
+    assert metrics["ks"] == [1, 6] and metrics["num_images"] == 1
+    # PredCls ranks all 12 ordered pairs of the 4 objects: K = 6 cannot recall less than K = 1.
+    assert metrics["recall"]["6"] >= metrics["recall"]["1"]
+    assert set(metrics["predicate_recall"]["6"]) == set(PREDICATES)
+
+
+def test_evaluate_scores_a_perfect_graph_and_checks_the_split(tmp_path: Path) -> None:
+    cache = _annotations(tmp_path)
+    out = tmp_path / "graphs"
+    out.mkdir()
+    corners = torch.tensor(
+        [[10, 10, 40, 25], [50, 30, 90, 50], [20, 50, 35, 75], [60, 5, 61, 30]], dtype=torch.float32
+    )
+    relations = torch.tensor([[0, 1, 1], [2, 1, 2], [1, 0, 3]])
+    graph = {"boxes": corners, "labels": torch.tensor([1, 2, 3, 4]),
+             "pairs": relations[:, :2], "predicates": relations[:, 2]}  # fmt: skip
+    torch.save(graph, out / "0001.pt")
+    args = ["sgg", "evaluate", str(out), "--annotations", str(cache), "--k", "3"]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    lines = {line.split()[0]: line.split()[1:] for line in result.output.splitlines() if line}
+    assert lines["MR"] == ["100.00"] and lines["mMR"] == ["100.00"] and lines["HMR"] == ["100.00"]
+
+    result = runner.invoke(app, [*args, "--split", "train"])
+    assert result.exit_code == 1 and "1 missing, 1 from other splits" in result.output
+    torch.save(graph, out / "9999.pt")
+    result = runner.invoke(app, args)
+    assert result.exit_code == 1 and "9999.pt" in result.output
 
 
 def test_predict_needs_an_image(tmp_path: Path) -> None:

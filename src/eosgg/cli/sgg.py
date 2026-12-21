@@ -1,5 +1,6 @@
-"""``eosgg sgg``: convert RPCM checkpoints and generate scene graphs (PredCls, SGCls, SGDet)."""
+"""``eosgg sgg``: convert RPCM checkpoints, generate scene graphs and evaluate them."""
 
+import json
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -9,6 +10,7 @@ import typer
 from PIL import Image
 
 from eosgg.data.star_annotations import Split, StarImage, read_cache
+from eosgg.evaluation.sgg import DEFAULT_KS, SceneGraphEvaluator
 from eosgg.models.convert import load_mmdet_checkpoint
 from eosgg.models.detectors.two_stage import BoxType
 from eosgg.models.relation.head import SceneGraph
@@ -202,6 +204,127 @@ def predict(
                 typer.echo(f"  {score:.3f}  {subject}#{s} {predicate_names[p - 1]} {obj}#{o}")
     finally:
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = previous
+
+
+@app.command(
+    help=(
+        "Score the scene graphs written by 'eosgg sgg predict' against the annotations with the "
+        "STAR metrics: MR@K, mMR@K and HMR@K (graph-constrained, IoU >= 0.5 for both boxes). "
+        "Ground-truth boxes take the box type of the predictions. Images without ground-truth "
+        "relations or predicted pairs are skipped, as in the legacy evaluation."
+    )
+)
+def evaluate(
+    predictions: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, help="Folder of predicted .pt files."),
+    ],
+    annotations: Annotated[
+        Path,
+        typer.Option(exists=True, dir_okay=False, help="eosgg annotation cache (.h5)."),
+    ],
+    split: Annotated[
+        Split | None,
+        typer.Option(help="Require a prediction for every image of this split, and only those."),
+    ] = None,
+    k: Annotated[
+        list[int] | None,
+        typer.Option("--k", help="Cut-off K (repeatable; default 1000, 1500, 2000)."),
+    ] = None,
+    iou_threshold: Annotated[
+        float, typer.Option(help="Smallest IoU of a matching subject and object box.")
+    ] = 0.5,
+    pixel_offset: Annotated[
+        float,
+        typer.Option(
+            help="Add this to x2 and y2 of horizontal boxes before the IoU; 1 reproduces the "
+            "legacy x2 - x1 + 1 widths (only SGDet results change)."
+        ),
+    ] = 0.0,
+    output: Annotated[
+        Path | None, typer.Option(dir_okay=False, help="Also write the metrics to this JSON file.")
+    ] = None,
+    per_predicate: Annotated[
+        bool, typer.Option(help="Print the mean recall of each predicate at the largest K.")
+    ] = False,
+) -> None:
+    """Evaluate predicted scene graphs.
+
+    Args:
+        predictions: Folder of ``<image stem>.pt`` files from ``predict``.
+        annotations: Annotation cache.
+        split: Split that the predictions must cover exactly.
+        k: Cut-offs.
+        iou_threshold: Box IoU threshold.
+        pixel_offset: Legacy horizontal-box width offset.
+        output: JSON file for the metrics.
+        per_predicate: Print the per-predicate mean recall.
+
+    Raises:
+        typer.Exit: If there is no prediction, a prediction's image is not annotated, or
+            ``split`` is given and the predictions do not cover it exactly.
+    """
+    vocab, images = read_cache(annotations)
+    by_stem = {Path(im.file_name).stem: im for im in images if im.file_name}
+    files = sorted(predictions.glob("*.pt"))
+    unknown = [f.name for f in files if f.stem not in by_stem]
+    if not files or unknown:
+        message = f"not annotated: {', '.join(unknown)}" if unknown else "no .pt files found"
+        typer.echo(message, err=True)
+        raise typer.Exit(code=1)
+    if split is not None:
+        expected = {stem for stem, im in by_stem.items() if im.split == split}
+        found = {f.stem for f in files}
+        if found != expected:
+            typer.echo(
+                f"the predictions do not cover the {split} split: {len(expected - found)} "
+                f"missing, {len(found - expected)} from other splits",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+    evaluator = SceneGraphEvaluator(
+        vocab.num_predicates,
+        ks=tuple(k) if k else DEFAULT_KS,
+        iou_threshold=iou_threshold,
+        pixel_offset=pixel_offset,
+    )
+    for path in files:
+        graph = torch.load(path, map_location="cpu", weights_only=False)
+        record = by_stem[path.stem]
+        box_type: BoxType = "obb" if graph["boxes"].shape[-1] == 5 else "hbb"
+        evaluator.update(
+            graph["boxes"],
+            graph["labels"],
+            graph["pairs"],
+            graph["predicates"],
+            _ground_truth_boxes(record, box_type),
+            torch.from_numpy(record.labels),
+            torch.from_numpy(record.relations),
+        )
+    metrics = evaluator.compute()
+    typer.echo(metrics.summary())
+    if per_predicate:
+        last = metrics.ks[-1]
+        for name, value in zip(vocab.predicates[1:], metrics.predicate_recall[last], strict=True):
+            typer.echo(f"  {100 * value:6.2f}  {name}")
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        result = {
+            "ks": list(metrics.ks),
+            "recall": metrics.recall,
+            "mean_recall": metrics.mean_recall,
+            "harmonic_recall": metrics.harmonic_recall,
+            "predicate_recall": {
+                str(cut): dict(zip(vocab.predicates[1:], values, strict=True))
+                for cut, values in metrics.predicate_recall.items()
+            },
+            "num_images": metrics.num_images,
+            "num_skipped": metrics.num_skipped,
+            "iou_threshold": iou_threshold,
+            "pixel_offset": pixel_offset,
+        }
+        output.write_text(json.dumps(result, indent=2) + "\n")
+        typer.echo(f"wrote {output}")
 
 
 def _predict_one(
