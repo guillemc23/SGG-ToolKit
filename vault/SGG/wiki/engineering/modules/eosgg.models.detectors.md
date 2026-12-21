@@ -3,7 +3,7 @@ type: module
 title: "eosgg.models.detectors"
 status: stable
 created: 2026-12-20T13:55+01:00
-updated: 2026-12-20T16:04+01:00
+updated: 2026-12-20T18:59+01:00
 tags:
   - engineering
   - module
@@ -11,6 +11,8 @@ tags:
   - detector
   - obb
 related:
+  - "[[ADR-0011 Horizontal-box port and legacy quirks]]"
+  - "[[Phase 4c HBB]]"
   - "[[Phase 4b SGDet]]"
   - "[[eosgg.models.relation]]"
   - "[[Phase 4 Relation]]"
@@ -115,8 +117,10 @@ it is opt-in (`--tf32`).
   two classes), and legacy gives the same two.
 - A midpoint-coder round trip is ambiguous for boxes within about 0.1 rad of the axes. This
   is an mmrotate property and is documented by a test.
-- Tile windows are enumerated row-major (legacy: column-major). This only matters for exact
-  score ties during merging.
+- ~~Tile windows are enumerated row-major (legacy: column-major). This only matters for exact
+  score ties during merging.~~ Wrong for the HBB HOD-Net, which refines only the last tile of
+  each batch: the order decides which tiles are refined. Fixed in Phase 4c (2026-12-20 18:59 +0100, `5efd5f4`):
+  windows are now column-major, like the legacy `get_sliding_window`.
 
 ## Addition: shared box-head embeddings (Phase 4, 2026-12-20 14:24 +0100, `cab0968`)
 
@@ -124,3 +128,31 @@ it is opt-in (`--tf32`).
 shared FC layers (4096-d for HOD-Net); `forward` now calls it before the classifier and
 regressor. The relation head ([[eosgg.models.relation]]) uses it for object and union features,
 as the legacy relation head reads them from the detector's RoI head.
+
+## Addition: horizontal-box HOD-Net (Phase 4c, 2026-12-20 17:53–18:37 +0100)
+
+`58cb5cc`, `b8f3086`, `09b050d`, `0188f52`. The HBB HOD-Net is a Swin-L + FPN Faster R-CNN
+per branch, from the toolkit's `legacy/lib_mmdet` (the mmdet fork it installs) and
+`TwoStageDetector_RS_HBB` (`two_stage_RS_HBB.py`).
+
+| Module | Names |
+| --- | --- |
+| `two_stage` | `BoxType = Literal["obb", "hbb"]`, `DetectorConfig` (protocol), `TwoStageDetector`: Swin, FPN, normalisation, padding and the `preprocess` / `features` / `predict` / `detect` flow shared by both detectors; `box_type` attribute. Proposals are clamped to each image's size. |
+| `coders` | `DeltaXYWHBBoxCoder` (mmdet, `wh_ratio_clip = 16/1000`, optional `max_shape` clamp) |
+| `rpn` | `RPNHead` (4 deltas per anchor), `HBB_RPN_TEST = RPNTestConfig(nms_pre=1000, max_per_img=1000, iou_threshold=0.7)`; `RPNHead` and `OrientedRPNHead` share `_RPNBase` (convolutions, anchors, top-k) |
+| `roi_head` | `RoIExtractor`, `BBoxHead` (shared 2-FC, class-specific regressor), `multiclass_nms` (lib_mmdet `large=True`: also returns the proposal index, for the logits, and the per-class boxes of every kept detection), `StandardRoIHead`, `HBB_ROI_TEST = RoITestConfig(0.05, 0.5, 100)`; `Detections.boxes_per_class` `(N, C + 1, 4)` or `None` |
+| `faster_rcnn` | `FasterRCNNConfig`, `FasterRCNN(TwoStageDetector)`, `hbb_branch(num_classes=48)` |
+| `hodnet` | `HBB_HODNET = HODNetConfig(tile_batch_size=4, exact_scales=True, refine_last_tile_only=True, large_image_side=10000)`; `HODNet(full, coarse)` without a config picks `HBB_HODNET` for horizontal branches and rejects mixed branches (`0188f52`, 18:37 +0100) |
+
+**`boxes_per_class` layout.** Column 0 is a copy of class 1 and columns 1..48 are the classes:
+the legacy `boxes_per_cls` keeps mmdet's 48 class columns and prepends one, and the toolkit's
+`pos_HBB` reorder (background first) is applied to the scores only.
+
+**Legacy HBB tiling differences** (exposed by `HODNetConfig`): levels halve the image size as
+floats (exact power-of-two scales), tiles run four per batch (one per batch above 10,000 px),
+and the refinement trigger is read only from the last tile of each batch.
+
+**Parity** (`tests/models/test_faster_rcnn.py`, `test_hbb_checkpoint.py`, local only): tiny
+random RPN and RoI heads match lib_mmdet; on test image 0701 the converted
+`HBB_swin_L_OBD.pth` gives the same 169 detections as the legacy run, IoU ≥ 0.99998, scores
+within 5.8e-6, boxes within 7.3e-4 px, per-class boxes within 9.8e-4 px, logits within 2.5e-4.

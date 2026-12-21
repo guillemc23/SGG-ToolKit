@@ -5,10 +5,11 @@ STAR. Following the STAR toolkit, pairs are pruned in two stages before relation
 
 1. :class:`SemanticPairFilter` (legacy ``sema_sx``) drops pairs whose class combination never
    carries a relation in the training set.
-2. :class:`PairProposalGenerator` (PPG, legacy ``PPG.sx_Oriented``) scores the remaining pairs
-   with two small autoencoders trained on the geometry and classes of related pairs: a low
-   reconstruction error means a plausible pair. Only the ``max_pairs`` best are kept, and only
-   when there are more than ``max_pairs``.
+2. :class:`PairProposalGenerator` (PPG, legacy ``PPG.sx_Oriented`` and ``PPG_HBB.sx_HBB``)
+   scores the remaining pairs with two small autoencoders trained on the geometry and classes
+   of related pairs: a low reconstruction error means a plausible pair. Only the
+   ``max_pairs`` best are kept, and only when there are more than ``max_pairs``. Oriented and
+   horizontal boxes use different geometry and separately trained autoencoders.
 
 Labels are background-first: ``0`` is the background and objects are ``1 .. num_classes``.
 """
@@ -20,6 +21,7 @@ from torch import nn
 
 from eosgg.data.star_annotations import StarImage
 from eosgg.models.relation.geometry import union_boxes
+from eosgg.ops.hbb import box_iou
 from eosgg.ops.rotated import box_iou_rotated
 
 __all__ = [
@@ -161,13 +163,20 @@ def ppg_features(
     """Class and geometry features of pairs (legacy ``PPG.calculate_spatialOriented``).
 
     With ``d`` the distance between the box centres, ``diag`` the box diagonals, ``area`` the
-    box areas and ``union`` the area of the minimum-area rectangle around both boxes, the
-    features are: one-hot subject class, one-hot object class, then ``rotated IoU,
+    box areas and ``union`` the area of the smallest rectangle around both boxes, the
+    features are: one-hot subject class, one-hot object class, then ``IoU,
     diag_s / diag_o, d / diag_s, d / diag_o, area_s / area_o, area_s / union,
     area_o / union``.
 
+    Oriented boxes use the rotated IoU and the minimum-area oriented union rectangle.
+    Horizontal boxes follow ``PPG_HBB.calculate_HBB``: the IoU of mmdet's ``bbox_overlaps``,
+    the enclosing horizontal union box, and zeros (or the numerator, for the area ratios)
+    where a denominator is zero. A label of ``0`` (an SGDet detection matched to no
+    ground-truth box, see :func:`~eosgg.models.relation.objects.match_labels`) is encoded as
+    the last class, as the legacy one-hot does.
+
     Args:
-        boxes: ``(N, 5)`` le90 boxes in input pixels.
+        boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes in input pixels.
         labels: ``(N,)`` int64 object classes, from 1.
         pairs: ``(P, 2)`` int64 ``(subject, object)`` indices.
         num_classes: Object classes, without the background.
@@ -176,6 +185,23 @@ def ppg_features(
         ``(P, 2 * num_classes + 7)`` float32 features.
     """
     head, tail = boxes[pairs[:, 0]].float(), boxes[pairs[:, 1]].float()
+    spatial = _hbb_spatial(head, tail) if boxes.shape[-1] == 4 else _obb_spatial(head, tail)
+    onehot = torch.eye(num_classes, device=boxes.device)
+    return torch.cat(
+        (onehot[labels[pairs[:, 0]] - 1], onehot[labels[pairs[:, 1]] - 1], spatial), dim=1
+    )
+
+
+def _obb_spatial(head: torch.Tensor, tail: torch.Tensor) -> torch.Tensor:
+    """Geometry features of oriented box pairs (see :func:`ppg_features`).
+
+    Args:
+        head: ``(P, 5)`` float32 le90 boxes of the subjects.
+        tail: ``(P, 5)`` float32 le90 boxes of the objects.
+
+    Returns:
+        ``(P, 7)`` float32 features.
+    """
     iou = box_iou_rotated(head, tail, aligned=True)
     area_head = head[:, 2] * head[:, 3]
     area_tail = tail[:, 2] * tail[:, 3]
@@ -196,10 +222,63 @@ def ppg_features(
         ),
         dim=1,
     )
-    onehot = torch.eye(num_classes, device=boxes.device)
-    return torch.cat(
-        (onehot[labels[pairs[:, 0]] - 1], onehot[labels[pairs[:, 1]] - 1], spatial), dim=1
+    return spatial
+
+
+def _hbb_spatial(head: torch.Tensor, tail: torch.Tensor) -> torch.Tensor:
+    """Geometry features of horizontal box pairs (legacy ``PPG_HBB.calculate_HBB``).
+
+    The legacy code works on the four corners of each box: centres are the means of the
+    corner coordinates and diagonals the longest of three corner-to-corner distances (always
+    the true diagonal). The arithmetic follows it so the features match in float32.
+
+    Args:
+        head: ``(P, 4)`` float32 boxes ``(x1, y1, x2, y2)`` of the subjects.
+        tail: ``(P, 4)`` float32 boxes of the objects.
+
+    Returns:
+        ``(P, 7)`` float32 features.
+    """
+    iou = box_iou(head, tail, aligned=True)
+    area_head = (head[:, 2] - head[:, 0]) * (head[:, 3] - head[:, 1])
+    area_tail = (tail[:, 2] - tail[:, 0]) * (tail[:, 3] - tail[:, 1])
+    union = union_boxes(head, tail)
+    area_union = (union[:, 2] - union[:, 0]) * (union[:, 3] - union[:, 1])
+    centre_head = _corner_mean(head)
+    centre_tail = _corner_mean(tail)
+    dist = torch.sqrt(((centre_tail - centre_head) ** 2).sum(dim=1))
+    diag_head = torch.sqrt((head[:, 2] - head[:, 0]) ** 2 + (head[:, 3] - head[:, 1]) ** 2)
+    diag_tail = torch.sqrt((tail[:, 2] - tail[:, 0]) ** 2 + (tail[:, 3] - tail[:, 1]) ** 2)
+    zero = torch.zeros_like(dist)
+    tail_ok, head_ok = diag_tail != 0, diag_head != 0
+    union_zero = area_union == 0
+    return torch.stack(
+        (
+            iou,
+            torch.where(tail_ok, diag_head / diag_tail, zero),
+            torch.where(head_ok, dist / diag_head, zero),
+            torch.where(tail_ok, dist / diag_tail, zero),
+            torch.where(area_tail != 0, area_head / area_tail, area_head),
+            torch.where(union_zero, area_head, area_head / area_union),
+            torch.where(union_zero, area_tail, area_tail / area_union),
+        ),
+        dim=1,
     )
+
+
+def _corner_mean(boxes: torch.Tensor) -> torch.Tensor:
+    """Centres of horizontal boxes as the mean of their four corners (legacy arithmetic).
+
+    Args:
+        boxes: ``(P, 4)`` boxes ``(x1, y1, x2, y2)``.
+
+    Returns:
+        ``(P, 2)`` centres ``(cx, cy)``.
+    """
+    x1, y1, x2, y2 = boxes.unbind(dim=1)
+    xs = torch.stack((x1, x2, x2, x1), dim=1)
+    ys = torch.stack((y1, y1, y2, y2), dim=1)
+    return torch.stack((xs.mean(dim=1), ys.mean(dim=1)), dim=1)
 
 
 class PairProposalGenerator(nn.Module):
@@ -253,7 +332,7 @@ class PairProposalGenerator(nn.Module):
         """Prune pairs to the budget.
 
         Args:
-            boxes: ``(N, 5)`` le90 boxes in input pixels.
+            boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes in input pixels.
             labels: ``(N,)`` int64 object classes, from 1.
             pairs: ``(P, 2)`` int64 ``(subject, object)`` indices.
 

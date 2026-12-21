@@ -3,12 +3,14 @@ type: module
 title: "eosgg.models.relation"
 status: developing
 created: 2026-12-20T14:54+01:00
-updated: 2026-12-20T16:04+01:00
+updated: 2026-12-20T18:59+01:00
 tags:
   - engineering
   - module
   - relation
 related:
+  - "[[ADR-0011 Horizontal-box port and legacy quirks]]"
+  - "[[Phase 4c HBB]]"
   - "[[Phase 4 Relation]]"
   - "[[ADR-0009 Relation head port and legacy-exact preprocessing]]"
   - "[[RPCM]]"
@@ -121,3 +123,21 @@ See [[Phase 4 Relation]]: layout masks, pairs, semantic filter and PPG are exact
 legacy code on real data; with the published weights on image 0701 the labels agree 100 % and
 probabilities within 7.2e-6. SGDet: see [[Phase 4b SGDet]] (detections identical on CPU,
 relation outputs within 2.1e-5 outside duplicated detections).
+
+## Horizontal boxes (Phase 4c, 2026-12-20 18:36 +0100, `e6d5dc2`)
+
+Every function tells the box type apart by the last dimension (`(N, 4)` `x1, y1, x2, y2` or
+`(N, 5)` le90) and follows the toolkit's horizontal path when it is 4:
+
+| Module | Horizontal behaviour |
+| --- | --- |
+| `geometry` | `hbb_info` = legacy `encode_box_info`, 9-d, `w = x2 − x1 + 1`; `position_info` dispatches between `obb_info` and `hbb_info`; `box_info` = `get_box_info` (+1 widths) over `max(W, H, 100)`; `union_boxes` = min/max envelope; `layout_masks` = boxes scaled per axis by `size / W`, `size / H` (float32), then inclusive `[floor(x1), ceil(x2)] × [floor(y1), ceil(y2)]` rectangles |
+| `pairs` | `ppg_features` → `_hbb_spatial` (`PPG_HBB.calculate_HBB`): mmdet aligned IoU, continuous areas, envelope union area, centres as the mean of the four corners; zero denominators give 0 (`distZ`, `dist1`, `dist2`), `area1` (`areaZ`) or the numerator (`area11`, `area22`). One-hot `eye(48)[label − 1]`, so label 0 lands on the last class, as in the toolkit |
+| `objects` | `HBB_SGDET_SCORE_THRESHOLDS = (0.3, 0.2, 0.1, 0.001, 1e-6)`; `select_detections` drops zero-area boxes; `class_overlaps(boxes_per_class)` = legacy `nms_overlaps` (full `N × N × C` IoU with +1); `greedy_class_nms` on `(N, C + 1, 4)` suppresses `overlap[box, :, class]` over all boxes (not upper-triangular); `match_labels(boxes, gt_boxes, gt_labels, 0.5)` |
+| `head` | `RelationHeadConfig.box_type`; `for_task(..., box_type="hbb")`: 4 GCN steps for PredCls **and SGCls**, 3 for SGDet; SGDet keeps PPG (10,000 pairs) and drops the semantic filter. `nms_boxes` defaults to the boxes repeated per class |
+| `rpcm` | position features through `position_info` |
+
+**Parity** (`tests/models/test_hbb_relation.py`, 16 tests; `test_hbb_sgdet_parity.py`, 12
+tests): geometry, layout masks (bit-exact), PPG features and losses, the tiny-head pair
+ranking, union features and predictor outputs, selection, class NMS and label matching
+against the legacy toolkit on committed fixtures.

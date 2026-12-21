@@ -49,7 +49,7 @@ def test_window_starts_validates() -> None:
 def test_sliding_windows_match_legacy(width: int, height: int) -> None:
     ours = sliding_windows(width, height, 1024, 200, 0.6)
     ref = _legacy_windows(width, height, 1024, 200, 0.6)
-    assert sorted(map(tuple, ours.tolist())) == sorted(map(tuple, ref.tolist()))
+    assert ours.tolist() == ref.tolist()  # same windows in the same (column-major) order
     assert (ours[:, 2] - ours[:, 0] == 1024).all()
 
 

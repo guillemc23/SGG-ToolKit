@@ -3,13 +3,14 @@ type: module
 title: "eosgg.models.convert"
 status: stable
 created: 2026-12-20T13:55+01:00
-updated: 2026-12-20T14:55+01:00
+updated: 2026-12-20T18:59+01:00
 tags:
   - engineering
   - module
   - models
   - checkpoint
 related:
+  - "[[Phase 4c HBB]]"
   - "[[eosgg.models.sgg]]"
   - "[[Phase 4 Relation]]"
   - "[[Phase 3 Detector]]"
@@ -68,3 +69,16 @@ loading the mmrotate file directly ([[eosgg.models.detectors]]).
 
 Building and saving the whole model is in [[eosgg.models.sgg]] (`load_rpcm_checkpoint`,
 `save_sgg`, `load_sgg`).
+
+## Addition: horizontal boxes (Phase 4c, 2026-12-20 18:03 and 18:36 +0100, `09b050d`, `e6d5dc2`)
+
+- `box_type_of(state)` reads the box type from the RoI regressor width (5 deltas per class:
+  oriented, class-agnostic; 4 per class: horizontal). `build_detector(state)` builds an
+  `OrientedRCNN` or a `FasterRCNN` from it; `infer_config` returns the matching config.
+- `load_hodnet_branch` refuses to reorder the classes of an HBB checkpoint (its regressor is
+  class-specific and not reordered); `HBB_swin_L_OBD.pth` is already in the vocabulary order.
+- `convert_relation_head(state, allowed_pairs, box_type="obb")` reads `CF.` / `PPG.` for
+  oriented checkpoints and `CF_HBB.` / `PPG_HBB.` for horizontal ones, skipping the other
+  family. The `LHBB_RPCM_*.pth` files hold `CF` and `CF_HBB` but no `PPG*` keys; their
+  `CF_HBB` weights equal `relation_head/best_model_HBB.pth`, which the legacy `PPG_HBB` loads
+  when it is built (checked 2026-12-20 18:34 +0100 on all three).

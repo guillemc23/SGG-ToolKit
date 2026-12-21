@@ -1,30 +1,20 @@
 """Oriented R-CNN detector: Swin backbone, FPN, oriented RPN and oriented RoI head.
 
-One branch of HOD-Net (the STAR toolkit's oriented detector) is an Oriented R-CNN with a
-Swin-L backbone; :func:`hodnet_branch` builds it with the published configuration. Weights
-of the published checkpoints load with :func:`eosgg.models.convert.load_hodnet_branch`.
-
-Images enter as RGB pixel values in ``[0, 255]``; the detector normalises them with the
-ImageNet statistics and pads them at the bottom and right to a multiple of 32, as the legacy
-pipeline did (padding is zero after normalisation).
+One branch of the OBB HOD-Net (the STAR toolkit's oriented detector) is an Oriented R-CNN
+with a Swin-L backbone; :func:`hodnet_branch` builds it with the published configuration.
+Weights of the published checkpoints load with
+:func:`eosgg.models.convert.load_hodnet_branch`. Preprocessing and batching are those of
+:class:`eosgg.models.detectors.two_stage.TwoStageDetector`.
 """
 
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-import torch
-import torch.nn.functional as F  # noqa: N812
-from torch import nn
-
-from eosgg.models.backbones.swin import SwinBackbone, SwinConfig
-from eosgg.models.detectors.roi_head import Detections, OrientedRoIHead, RoITestConfig
+from eosgg.models.backbones.swin import SwinConfig
+from eosgg.models.detectors.roi_head import OrientedRoIHead, RoITestConfig
 from eosgg.models.detectors.rpn import OrientedRPNHead, RPNTestConfig
-from eosgg.models.necks.fpn import FPN
+from eosgg.models.detectors.two_stage import IMAGENET_MEAN, IMAGENET_STD, TwoStageDetector
 
-__all__ = ["OrientedRCNN", "OrientedRCNNConfig", "hodnet_branch"]
-
-IMAGENET_MEAN = (123.675, 116.28, 103.53)
-IMAGENET_STD = (58.395, 57.12, 57.375)
+__all__ = ["IMAGENET_MEAN", "IMAGENET_STD", "OrientedRCNN", "OrientedRCNNConfig", "hodnet_branch"]
 
 
 @dataclass(frozen=True)
@@ -56,18 +46,16 @@ class OrientedRCNNConfig:
     size_divisor: int = 32
 
 
-class OrientedRCNN(nn.Module):
-    """Two-stage oriented object detector.
-
-    Submodule names (``backbone``, ``neck``, ``rpn_head``, ``roi_head``) match the mmdet
-    checkpoint prefixes.
+class OrientedRCNN(TwoStageDetector):
+    """Two-stage oriented object detector; detections are le90 boxes.
 
     Args:
         config: Architecture and inference settings; the default is a HOD-Net branch.
     """
 
-    pixel_mean: torch.Tensor
-    pixel_std: torch.Tensor
+    config: OrientedRCNNConfig
+    rpn_head: OrientedRPNHead
+    roi_head: OrientedRoIHead
 
     def __init__(self, config: OrientedRCNNConfig | None = None) -> None:
         """Build the detector.
@@ -75,10 +63,8 @@ class OrientedRCNN(nn.Module):
         Args:
             config: Architecture and inference settings; the default is a HOD-Net branch.
         """
-        super().__init__()
-        self.config = config = config or OrientedRCNNConfig()
-        self.backbone = SwinBackbone(config.backbone)
-        self.neck = FPN(self.backbone.out_channels, config.fpn_channels)
+        config = config or OrientedRCNNConfig()
+        super().__init__(config, "obb")
         self.rpn_head = OrientedRPNHead(config.fpn_channels, config.fpn_channels)
         self.roi_head = OrientedRoIHead(
             config.fpn_channels,
@@ -86,91 +72,10 @@ class OrientedRCNN(nn.Module):
             config.roi_fc_channels,
             finest_scale=config.finest_scale,
         )
-        self.register_buffer(
-            "pixel_mean", torch.tensor(config.pixel_mean).view(1, 3, 1, 1), persistent=False
-        )
-        self.register_buffer(
-            "pixel_std", torch.tensor(config.pixel_std).view(1, 3, 1, 1), persistent=False
-        )
-
-    def preprocess(
-        self, images: Sequence[torch.Tensor]
-    ) -> tuple[torch.Tensor, list[tuple[int, int]]]:
-        """Normalise images and pad them into one batch.
-
-        Args:
-            images: RGB images of shape ``(3, H_i, W_i)`` with values in ``[0, 255]`` (any
-                dtype).
-
-        Returns:
-            ``(batch, sizes)``: the normalised batch of shape ``(B, 3, H, W)``, padded with
-            zeros at the bottom and right to a multiple of ``size_divisor``, and the
-            ``(H_i, W_i)`` of each image.
-        """
-        divisor = self.config.size_divisor
-        sizes = [(int(im.shape[-2]), int(im.shape[-1])) for im in images]
-        height = -(-max(h for h, _ in sizes) // divisor) * divisor
-        width = -(-max(w for _, w in sizes) // divisor) * divisor
-        mean, std = self.pixel_mean, self.pixel_std
-        batch = torch.stack(
-            [
-                F.pad(
-                    (im.to(mean.device, torch.float32)[None] - mean) / std,
-                    (0, width - w, 0, height - h),
-                )[0]
-                for im, (h, w) in zip(images, sizes, strict=True)
-            ]
-        )
-        return batch, sizes
-
-    def features(self, batch: torch.Tensor) -> list[torch.Tensor]:
-        """Feature pyramid of a normalised batch.
-
-        Args:
-            batch: Normalised images of shape ``(B, 3, H, W)``.
-
-        Returns:
-            Five pyramid levels of shape ``(B, fpn_channels, H / s, W / s)`` for strides
-            ``s = 4, 8, 16, 32, 64`` (rounded up).
-        """
-        pyramid: list[torch.Tensor] = self.neck(self.backbone(batch))
-        return pyramid
-
-    @torch.no_grad()
-    def predict(
-        self,
-        batch: torch.Tensor,
-        image_sizes: Sequence[tuple[int, int]],
-    ) -> list[Detections]:
-        """Detect objects in a normalised, padded batch.
-
-        Args:
-            batch: Normalised images of shape ``(B, 3, H, W)``.
-            image_sizes: ``(H_i, W_i)`` of the valid region of each image.
-
-        Returns:
-            Per image, detections with boxes in that image's pixels.
-        """
-        pyramid = self.features(batch)
-        proposals = self.rpn_head.predict(pyramid, self.config.rpn_test)
-        return self.roi_head.predict(pyramid, proposals, image_sizes, self.config.roi_test)
-
-    @torch.no_grad()
-    def detect(self, images: Sequence[torch.Tensor]) -> list[Detections]:
-        """Detect objects in raw images.
-
-        Args:
-            images: RGB images of shape ``(3, H_i, W_i)`` with values in ``[0, 255]``.
-
-        Returns:
-            Per image, detections with boxes in that image's pixels.
-        """
-        batch, sizes = self.preprocess(images)
-        return self.predict(batch, sizes)
 
 
 def hodnet_branch(num_classes: int = 48) -> OrientedRCNN:
-    """One branch of HOD-Net: Swin-L Oriented R-CNN with the STAR toolkit settings.
+    """One branch of the OBB HOD-Net: Swin-L Oriented R-CNN with the STAR toolkit settings.
 
     Args:
         num_classes: Object classes, without the background (STAR: 48).

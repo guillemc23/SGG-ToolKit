@@ -29,7 +29,7 @@ import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
-from eosgg.models.relation.geometry import box_info, obb_info, pair_info
+from eosgg.models.relation.geometry import box_info, pair_info, position_info
 from eosgg.models.relation.objects import greedy_class_nms
 
 __all__ = [
@@ -129,7 +129,7 @@ def _position_embedding() -> nn.Sequential:
     """Legacy ``pos_embed``: ``Linear(9, 32)``, BatchNorm, ``Linear(32, 128)``, ReLU.
 
     Returns:
-        The embedding of :func:`eosgg.models.relation.geometry.obb_info` rows.
+        The embedding of :func:`eosgg.models.relation.geometry.position_info` rows.
     """
     return nn.Sequential(
         nn.Linear(9, 32), nn.BatchNorm1d(32, momentum=0.001), nn.Linear(32, 128), nn.ReLU()
@@ -208,7 +208,7 @@ class PairwiseFeatureExtractor(nn.Module):
         Args:
             roi_features: ``(N, feature_dim)`` detector features of the objects.
             union_features: ``(P, feature_dim)`` features of the pairs' union regions.
-            boxes: ``(N, 5)`` le90 boxes in input pixels.
+            boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes in input pixels.
             image_size: ``(width, height)`` of the input image.
             pairs: ``(P, 2)`` int64 ``(subject, object)`` indices.
             labels: ``(N,)`` int64 object classes: the given ones (PredCls) or the detector's
@@ -220,7 +220,7 @@ class PairwiseFeatureExtractor(nn.Module):
             ``(object_features (N, feature_dim), relation_features (P, feature_dim))``.
         """
         dist_embed = _class_embedding(self.obj_embed_on_prob_dist, given_labels, logits)
-        pos = self.pos_embed(obb_info(boxes, image_size))
+        pos = self.pos_embed(position_info(boxes, image_size))
         hidden = self.obj_hidden_linear(torch.cat((roi_features, dist_embed, pos), dim=-1))
         label_embed = self.obj_embed_on_pred_label(labels)
         augmented = torch.cat((label_embed, roi_features, hidden), dim=-1)
@@ -464,14 +464,16 @@ class RPCMPredictor(nn.Module):
         Args:
             roi_features: ``(N, feature_dim)`` detector features of the objects.
             union_features: ``(P, feature_dim)`` features of the pairs' union regions.
-            boxes: ``(N, 5)`` le90 boxes in input pixels.
+            boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes in input pixels.
             image_size: ``(width, height)`` of the input image.
             pairs: ``(P, 2)`` int64 ``(subject, object)`` indices, ``P >= 1``.
             labels: ``(N,)`` int64 given object classes, from 1 (PredCls).
             logits: ``(N, C + 1)`` detector class logits, background first (SGCls, SGDet).
-            nms_boxes: ``(N, 5)`` le90 boxes for the class NMS (SGDet; the legacy code uses
-                the full-resolution detections).
-            nms_threshold: Rotated IoU of the class NMS (legacy
+            nms_boxes: Boxes of the class NMS (SGDet; the legacy code uses the
+                full-resolution detections): ``(N, 5)`` le90 boxes, or ``(N, C + 1, 4)``
+                horizontal boxes per class (see
+                :func:`~eosgg.models.relation.objects.greedy_class_nms`).
+            nms_threshold: IoU of the class NMS (legacy
                 ``TEST.RELATION.LATER_NMS_PREDICTION_THRES``: 0.5).
 
         Returns:
@@ -500,7 +502,7 @@ class RPCMPredictor(nn.Module):
             object_logits = onehot_logits(labels, vocab)
             classes = labels
         else:
-            pos = self.pos_embed(obb_info(boxes, image_size))
+            pos = self.pos_embed(position_info(boxes, image_size))
             embed = _class_embedding(self.obj_embed1, None, logits)
             hidden = self.lin_obj_cyx(torch.cat((objects, embed, pos), dim=-1))
             object_logits = self.out_obj(hidden)

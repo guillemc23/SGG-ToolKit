@@ -1,13 +1,14 @@
 """Relation head: from objects on an image to a scored scene graph (PredCls, SGCls, SGDet).
 
-This is the oriented-box path of the STAR toolkit's ``ROIRelationHead`` at inference, as
-``RotatedTwoStageDetector_Mul`` runs it:
+This is the STAR toolkit's ``ROIRelationHead`` at inference, as ``RotatedTwoStageDetector_Mul``
+(oriented boxes) and ``TwoStageDetector_RS_HBB`` (horizontal boxes) run it:
 
 1. Candidate pairs: every ordered pair of objects, pruned by the semantic filter and PPG
-   (:mod:`eosgg.models.relation.pairs`); the published SGDet model uses neither.
+   (:mod:`eosgg.models.relation.pairs`); the published oriented SGDet model uses neither,
+   the horizontal one PPG only.
 2. Object features: the detector's RoI head pools each box and embeds it with its shared
    fully connected layers.
-3. Union features: the same RoI head pools the minimum-area rectangle around each pair and
+3. Union features: the same RoI head pools the smallest rectangle around each pair and
    embeds it after adding a convolutional encoding of the pair's layout masks.
 4. :class:`~eosgg.models.relation.rpcm.RPCMPredictor` predicts object classes (SGCls,
    SGDet) and predicates.
@@ -15,7 +16,9 @@ This is the oriented-box path of the STAR toolkit's ``ROIRelationHead`` at infer
    object classes come from a greedy per-class NMS
    (:func:`~eosgg.models.relation.objects.greedy_class_nms`).
 
-The detector is passed in, not owned: the head only reads its RoI head.
+The detector is passed in, not owned: the head only reads its RoI head. Oriented ``(N, 5)``
+le90 and horizontal ``(N, 4)`` ``(x1, y1, x2, y2)`` boxes are told apart by their last
+dimension; :attr:`RelationHeadConfig.box_type` only selects the published settings.
 """
 
 from collections.abc import Sequence
@@ -25,7 +28,8 @@ import torch
 import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
-from eosgg.models.detectors.roi_head import OrientedRoIHead
+from eosgg.models.detectors.roi_head import OrientedRoIHead, StandardRoIHead
+from eosgg.models.detectors.two_stage import BoxType
 from eosgg.models.relation.geometry import layout_masks, union_boxes
 from eosgg.models.relation.objects import class_scores, greedy_class_nms
 from eosgg.models.relation.pairs import PairProposalGenerator, SemanticPairFilter, candidate_pairs
@@ -47,8 +51,11 @@ class RelationHeadConfig:
         max_pairs: PPG pair budget (legacy: 10,000); ``None`` keeps every pair.
         semantic_filter: Drop pairs whose class combination never carries a relation.
         union_chunk: Pairs whose union features are computed at once (bounds memory).
-        object_nms: Rotated IoU of the SGDet class NMS (legacy
+        object_nms: IoU of the SGDet class NMS (legacy
             ``TEST.RELATION.LATER_NMS_PREDICTION_THRES``).
+        box_type: ``"obb"`` (oriented boxes) or ``"hbb"`` (horizontal boxes): the box type
+            of the detector and checkpoint, which sets the task defaults of
+            :meth:`for_task`.
     """
 
     task: Task = "predcls"
@@ -59,25 +66,36 @@ class RelationHeadConfig:
     semantic_filter: bool = True
     union_chunk: int = 4096
     object_nms: float = 0.5
+    box_type: BoxType = "obb"
 
     def for_task(self, task: Task) -> "RelationHeadConfig":
         """The configuration of the published checkpoints for a task.
 
-        The legacy test scripts run PredCls and SGCls with the semantic filter and PPG, and
-        the OBB SGDet model with neither (``Sema_F False``, ``filter_method CF_filter``).
+        The legacy scripts (``Scripts/L{OBB,HBB}_RPCM_*.sh`` over the relation YAML) set:
+
+        ============  ====================  ============================  ===========
+        box type      task                  pair filtering                graph steps
+        ============  ====================  ============================  ===========
+        ``obb``       PredCls               semantic filter and PPG       4
+        ``obb``       SGCls                 semantic filter and PPG       3
+        ``obb``       SGDet                 none (``CF_filter``)          3
+        ``hbb``       PredCls, SGCls        semantic filter and PPG       4
+        ``hbb``       SGDet                 PPG only (``Sema_F False``)   3
+        ============  ====================  ============================  ===========
 
         Args:
             task: ``"predcls"``, ``"sgcls"`` or ``"sgdet"``.
 
         Returns:
-            A copy with ``task``, the legacy graph steps (4 for PredCls, 3 otherwise) and the
-            pair filtering of that task.
+            A copy with ``task``, its graph steps and its pair filtering.
         """
-        steps = 4 if task == "predcls" else 3
+        hbb = self.box_type == "hbb"
+        steps = 4 if task == "predcls" or (hbb and task == "sgcls") else 3
         config = replace(self, task=task, rpcm=replace(self.rpcm, gcn_steps=steps))
+        budget = self.max_pairs or 10_000
         if task == "sgdet":
-            return replace(config, semantic_filter=False, max_pairs=None)
-        return replace(config, semantic_filter=True, max_pairs=self.max_pairs or 10_000)
+            return replace(config, semantic_filter=False, max_pairs=budget if hbb else None)
+        return replace(config, semantic_filter=True, max_pairs=budget)
 
 
 @dataclass
@@ -85,7 +103,7 @@ class SceneGraph:
     """Objects and ranked relations of one image.
 
     Attributes:
-        boxes: ``(N, 5)`` le90 object boxes.
+        boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal object boxes.
         labels: ``(N,)`` int64 object classes, from 1.
         scores: ``(N,)`` object class probabilities (1 for given classes).
         object_logits: ``(N, C + 1)`` object class logits, background first.
@@ -126,7 +144,7 @@ def build_scene_graph(
     """Rank relations by triple score (legacy ``PostProcessor``).
 
     Args:
-        boxes: ``(N, 5)`` le90 object boxes.
+        boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal object boxes.
         object_logits: ``(N, C + 1)`` object class logits, background first.
         predicate_logits: ``(R, P + 1)`` predicate logits, background first.
         pairs: ``(R, 2)`` int64 ``(subject, object)`` indices.
@@ -159,13 +177,13 @@ def build_scene_graph(
 
 
 def _rois(boxes: torch.Tensor) -> torch.Tensor:
-    """RoIs of one image.
+    """RoIs of one image: the boxes after a batch index of 0.
 
     Args:
-        boxes: ``(K, 5)`` le90 boxes.
+        boxes: ``(K, 5)`` le90 or ``(K, 4)`` horizontal boxes.
 
     Returns:
-        ``(K, 6)`` RoIs ``(0, cx, cy, w, h, angle)``.
+        ``(K, 6)`` RoIs ``(0, cx, cy, w, h, angle)`` or ``(K, 5)`` RoIs ``(0, x1, y1, x2, y2)``.
     """
     return torch.cat((boxes.new_zeros(len(boxes), 1), boxes), dim=1)
 
@@ -213,7 +231,7 @@ class RelationHead(nn.Module):
         """Candidate pairs after the semantic filter and PPG.
 
         Args:
-            boxes: ``(N, 5)`` le90 boxes in input pixels.
+            boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes in input pixels.
             labels: ``(N,)`` int64 classes the filters read, from 1.
 
         Returns:
@@ -230,7 +248,7 @@ class RelationHead(nn.Module):
     def union_features(
         self,
         features: Sequence[torch.Tensor],
-        roi_head: OrientedRoIHead,
+        roi_head: OrientedRoIHead | StandardRoIHead,
         boxes: torch.Tensor,
         pairs: torch.Tensor,
         image_size: tuple[int, int],
@@ -239,8 +257,8 @@ class RelationHead(nn.Module):
 
         Args:
             features: Pyramid levels ``(1, C, H_l, W_l)``, finest first.
-            roi_head: The detector's RoI head.
-            boxes: ``(N, 5)`` le90 boxes in input pixels.
+            roi_head: The detector's RoI head (oriented or horizontal, like the boxes).
+            boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes in input pixels.
             pairs: ``(P, 2)`` int64 ``(subject, object)`` indices.
             image_size: ``(width, height)`` of the input image.
 
@@ -260,7 +278,7 @@ class RelationHead(nn.Module):
     def forward(
         self,
         features: Sequence[torch.Tensor],
-        roi_head: OrientedRoIHead,
+        roi_head: OrientedRoIHead | StandardRoIHead,
         boxes: torch.Tensor,
         image_size: tuple[int, int],
         labels: torch.Tensor | None = None,
@@ -272,18 +290,24 @@ class RelationHead(nn.Module):
 
         Args:
             features: Pyramid levels ``(1, C, H_l, W_l)`` of the image, finest first.
-            roi_head: The detector's RoI head (object and union features, SGCls classes).
-            boxes: ``(N, 5)`` le90 object boxes in input pixels.
+            roi_head: The detector's RoI head (object and union features, SGCls classes), of
+                the same box type as ``boxes``.
+            boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal object boxes in input pixels.
             image_size: ``(width, height)`` of the padded input image.
             labels: ``(N,)`` int64 object classes, from 1; required for PredCls, ignored
                 otherwise.
             filter_labels: ``(N,)`` classes the semantic filter and PPG read. Defaults to
                 ``labels`` (PredCls) or the predicted classes (SGCls, SGDet). The legacy
-                SGCls evaluation passes the ground-truth classes here.
+                SGCls evaluation passes the ground-truth classes here, and the horizontal-box
+                SGDet evaluation the ground-truth classes matched to the detections
+                (:func:`~eosgg.models.relation.objects.match_labels`).
             logits: ``(N, C + 1)`` detector class logits of the detections, background
                 first; required for SGDet (in SGCls they come from ``roi_head``).
-            nms_boxes: ``(N, 5)`` le90 boxes the SGDet class NMS measures overlaps on (the
-                legacy code uses the full-resolution detections); defaults to ``boxes``.
+            nms_boxes: Boxes the SGDet class NMS measures overlaps on (the legacy code uses
+                the full-resolution detections): ``(N, 5)`` le90 boxes, or ``(N, C + 1, 4)``
+                horizontal boxes per class (the detector's
+                :attr:`~eosgg.models.detectors.roi_head.Detections.boxes_per_class`). Defaults
+                to ``boxes`` (horizontal: the same box for every class).
 
         Returns:
             The scene graph; boxes are returned as given.
@@ -306,7 +330,9 @@ class RelationHead(nn.Module):
             filter_labels = labels if logits is None else logits[:, 1:].argmax(dim=1) + 1
         assert filter_labels is not None
         sgdet = task == "sgdet"
-        nms_boxes = boxes if nms_boxes is None else nms_boxes
+        if nms_boxes is None:
+            vocab = self.config.rpcm.num_classes + 1
+            nms_boxes = boxes if boxes.shape[-1] == 5 else boxes[:, None].expand(-1, vocab, -1)
         pairs = self.select_pairs(boxes, filter_labels)
         if len(pairs) == 0:
             if logits is None:
@@ -341,7 +367,8 @@ class RelationHead(nn.Module):
 
         Args:
             logits: ``(N, C + 1)`` refined object class logits, background first.
-            nms_boxes: ``(N, 5)`` le90 boxes the NMS measures overlaps on.
+            nms_boxes: ``(N, 5)`` le90 or ``(N, C + 1, 4)`` per-class horizontal boxes the
+                NMS measures overlaps on.
 
         Returns:
             ``(N,)`` int64 classes in SGDet (legacy ``obj_prediction_nms``), else ``None``

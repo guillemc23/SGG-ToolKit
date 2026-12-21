@@ -3,13 +3,14 @@ type: module
 title: "eosgg.data.tiling"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T03:05+01:00
+updated: 2026-12-20T18:59+01:00
 tags:
   - engineering
   - module
   - data
   - tiling
 related:
+  - "[[Phase 4c HBB]]"
   - "[[Phase 2 Data]]"
   - "[[eosgg.data.star]]"
   - "[[Reference oriented-det]]"
@@ -27,7 +28,7 @@ Sliding windows over large images, and the part of the scene graph that falls in
 | Name | Notes |
 | --- | --- |
 | `window_starts(length, size, gap)` | Offsets with step `size - gap`; the last window is flushed to the edge. |
-| `sliding_windows(width, height, size, gap, img_rate_thr=0.6)` | `(K, 4)` int64 `xyxy` windows, row by row. |
+| `sliding_windows(width, height, size, gap, img_rate_thr=0.6)` | `(K, 4)` int64 `xyxy` windows, column by column (x, then y), like the legacy `get_sliding_window` (row by row until Phase 4c, `5efd5f4`). |
 | `tile_scene_graph(boxes, relations, windows, iof_thr=0.1)` | `list[Tile]`: kept object indices, `truncated` flags, relations remapped to tile indices. |
 | `Tile` | `window`, `object_index`, `truncated`, `relations` |
 
@@ -53,3 +54,12 @@ With 1024 px tiles and a 200 px gap, only **83.3%** of the val relations land in
 tile; the rest connect objects too far apart for one tile. Tile-based relation training cannot
 see those. Phase 4 must handle them, either with whole-image relation inference on pooled
 features (as the legacy PPG/RPCM pipeline does) or with larger context windows.
+
+## Change: legacy window order (Phase 4c, 2026-12-20 18:59 +0100, `5efd5f4`)
+
+`sliding_windows` now lists windows column by column, as `itertools.product(x_start,
+y_start)` does in the legacy code; the parity test compares the order, not just the set. The
+HBB HOD-Net batches tiles four at a time in this order and checks the refinement trigger only
+on the last tile of a batch, so on test image 0717 the row-by-row order refined other areas and
+80 of 347 detections differed; with the legacy order 346 are identical. Prepared tile files
+are named by their coordinates and stay valid; only the dataset's index order changes.

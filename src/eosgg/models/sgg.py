@@ -1,20 +1,21 @@
 """Scene graph generation on whole STAR images (PredCls, SGCls and SGDet).
 
-:class:`SceneGraphGenerator` pairs one HOD-Net branch (Swin-L Oriented R-CNN, the legacy
-``RotatedTwoStageDetector_Mul`` branch 0) with a :class:`~eosgg.models.relation.head.RelationHead`.
-Like the legacy test pipeline (``configs/RSOBB/STAR_obb_predcls_sgcls.py``), it rescales the
-image so its long side is 1024 pixels (bilinear, keeping the aspect ratio), normalises it, pads
-it to a multiple of 32, and scales the boxes with it. Relations are predicted on that input and
-the boxes are returned in the original image pixels.
+:class:`SceneGraphGenerator` pairs one HOD-Net branch (branch 0 of the legacy
+``RotatedTwoStageDetector_Mul``, a Swin-L Oriented R-CNN, or of ``TwoStageDetector_RS_HBB``, a
+Swin-L Faster R-CNN) with a :class:`~eosgg.models.relation.head.RelationHead`. Like the legacy
+test pipelines, it rescales the image so its long side is 1024 pixels (bilinear, keeping the
+aspect ratio), normalises it, pads it to a multiple of 32, and scales the boxes with it.
+Relations are predicted on that input and the boxes are returned in the original image pixels.
 
 In SGDet the boxes come from the whole HOD-Net (both branches) run on the full-resolution
-image padded to a multiple of 32, as ``RotatedTwoStageDetector_Mul.batch`` does; the
-detections passed on are chosen by :func:`~eosgg.models.relation.objects.select_detections`.
+image padded to a multiple of 32, as the legacy ``batch`` methods do; the detections passed on
+are chosen by :func:`~eosgg.models.relation.objects.select_detections`.
 
-The published RPCM checkpoints (``LOBB_RPCM_PredCls.pth``, ``LOBB_RPCM_SGCls.pth``,
-``LOBB_RPCM_SGDet.pth``) hold the whole HOD-Net and the relation head;
-:func:`load_rpcm_checkpoint` converts them and :func:`save_sgg` / :func:`load_sgg` store the
-result as a self-contained eosgg checkpoint.
+The published RPCM checkpoints (``L{OBB,HBB}_RPCM_{PredCls,SGCls,SGDet}.pth``) hold the whole
+HOD-Net and the relation head; :func:`load_rpcm_checkpoint` converts them and
+:func:`save_sgg` / :func:`load_sgg` store the result as a self-contained eosgg checkpoint. The
+box type (oriented ``(N, 5)`` le90 or horizontal ``(N, 4)`` ``(x1, y1, x2, y2)``) follows the
+checkpoint's detector.
 """
 
 from collections.abc import Sequence
@@ -26,22 +27,28 @@ import torch
 from torch import nn
 
 from eosgg.models.convert import (
+    box_type_of,
+    build_detector,
     convert_oriented_rcnn,
     convert_relation_head,
-    infer_config,
     load_mmdet_checkpoint,
     strip_prefix,
 )
 from eosgg.models.detectors.hodnet import HODNet
-from eosgg.models.detectors.oriented_rcnn import OrientedRCNN
 from eosgg.models.detectors.roi_head import Detections
+from eosgg.models.detectors.two_stage import BoxType, TwoStageDetector
 from eosgg.models.relation.head import (
     RelationHead,
     RelationHeadConfig,
     SceneGraph,
     build_scene_graph,
 )
-from eosgg.models.relation.objects import select_detections
+from eosgg.models.relation.objects import (
+    HBB_SGDET_SCORE_THRESHOLDS,
+    SGDET_SCORE_THRESHOLDS,
+    match_labels,
+    select_detections,
+)
 from eosgg.models.relation.rpcm import RPCMConfig, Task
 from eosgg.ops.resize import resize_bilinear_u8
 
@@ -59,22 +66,30 @@ EOSGG_SGG_FORMAT = "eosgg-sgg-v1"
 
 
 def rescale(
-    image: torch.Tensor, boxes: torch.Tensor, scale: int = 1024
+    image: torch.Tensor, boxes: torch.Tensor, scale: int = 1024, clip: bool = True
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Rescale an image so its long side is ``scale``, and its boxes with it.
 
-    Follows mmcv's ``imrescale`` (``keep_ratio``) and mmrotate's ``RResize``: the new size is
-    rounded per axis, the image is resized with OpenCV's uint8 bilinear arithmetic
-    (:func:`eosgg.ops.resize.resize_bilinear_u8`), box centres scale per axis and box sides by
-    the geometric mean of the two factors (float32).
+    Follows mmcv's ``imrescale`` (``keep_ratio``): the new size is rounded per axis and the
+    image is resized with OpenCV's uint8 bilinear arithmetic
+    (:func:`eosgg.ops.resize.resize_bilinear_u8`). The boxes follow the legacy resize of their
+    type, in float32:
+
+    - oriented boxes (mmrotate ``RResize``): centres per axis, sides by the geometric mean of
+      the two factors;
+    - horizontal boxes (mmdet ``Resize``): coordinates per axis, then clipped to the resized
+      image when ``clip`` is set.
 
     Args:
         image: ``(3, H, W)`` RGB pixels in ``[0, 255]``.
-        boxes: ``(N, 5)`` le90 boxes in image pixels.
+        boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes in image pixels.
         scale: Target length of the long side.
+        clip: Clip horizontal boxes to the resized image (the legacy data pipeline does; the
+            legacy SGDet path scales its detections without clipping). Oriented boxes are
+            never clipped.
 
     Returns:
-        ``(image, boxes)``: the ``(3, H', W')`` float32 image and the ``(N, 5)`` float32 boxes.
+        ``(image, boxes)``: the ``(3, H', W')`` float32 image and the float32 boxes.
     """
     height, width = int(image.shape[-2]), int(image.shape[-1])
     factor = min(scale / max(height, width), scale / min(height, width))
@@ -82,8 +97,15 @@ def rescale(
     resized = resize_bilinear_u8(image, (new_h, new_w)).float()
     w_scale = torch.tensor(new_w / width, dtype=torch.float32)
     h_scale = torch.tensor(new_h / height, dtype=torch.float32)
-    side = torch.sqrt(w_scale * h_scale)
     boxes = boxes.float()
+    if boxes.shape[-1] == 4:
+        factors = torch.stack((w_scale, h_scale, w_scale, h_scale)).to(boxes.device)
+        scaled = boxes * factors
+        if clip:
+            scaled[:, 0::2] = scaled[:, 0::2].clamp(0, new_w)
+            scaled[:, 1::2] = scaled[:, 1::2].clamp(0, new_h)
+        return resized, scaled
+    side = torch.sqrt(w_scale * h_scale)
     scaled = torch.stack(
         (
             boxes[:, 0] * w_scale,
@@ -101,7 +123,8 @@ class SceneGraphGenerator(nn.Module):
     """Detector features plus relation head: an image and its boxes in, a scene graph out.
 
     Args:
-        detector: Oriented R-CNN (HOD-Net branch 0) whose backbone, neck and RoI head are used.
+        detector: HOD-Net branch 0 (Oriented R-CNN or Faster R-CNN) whose backbone, neck and
+            RoI head are used.
         relation: Relation head.
         image_scale: Long side of the network input (legacy: 1024).
         coarse: HOD-Net branch ``_d2``; with ``detector`` it forms the SGDet object detector.
@@ -110,22 +133,30 @@ class SceneGraphGenerator(nn.Module):
 
     def __init__(
         self,
-        detector: OrientedRCNN,
+        detector: TwoStageDetector,
         relation: RelationHead,
         image_scale: int = 1024,
-        coarse: OrientedRCNN | None = None,
+        coarse: TwoStageDetector | None = None,
         size_divisor: int = 32,
     ) -> None:
         """Store the parts.
 
         Args:
-            detector: Oriented R-CNN.
+            detector: HOD-Net branch 0.
             relation: Relation head.
             image_scale: Long side of the network input.
             coarse: Second HOD-Net branch (SGDet).
             size_divisor: Padding multiple of the SGDet detector input.
+
+        Raises:
+            ValueError: If the branches or the relation head disagree on the box type.
         """
         super().__init__()
+        types = {detector.box_type, relation.config.box_type}
+        if coarse is not None:
+            types.add(coarse.box_type)
+        if len(types) != 1:
+            raise ValueError(f"the detector and relation head mix box types: {sorted(types)}")
         self.detector = detector
         self.relation = relation
         self.image_scale = image_scale
@@ -141,6 +172,15 @@ class SceneGraphGenerator(nn.Module):
         """
         return self.relation.config.task
 
+    @property
+    def box_type(self) -> BoxType:
+        """The box type of the detector and relation head.
+
+        Returns:
+            ``"obb"`` (``(N, 5)`` le90 boxes) or ``"hbb"`` (``(N, 4)`` ``(x1, y1, x2, y2)``).
+        """
+        return self.detector.box_type
+
     @torch.no_grad()
     def detect(self, image: torch.Tensor) -> Detections:
         """Detect the SGDet objects of an image with the whole HOD-Net.
@@ -150,7 +190,8 @@ class SceneGraphGenerator(nn.Module):
 
         Returns:
             The detections the relation head receives (see
-            :func:`~eosgg.models.relation.objects.select_detections`), in image pixels.
+            :func:`~eosgg.models.relation.objects.select_detections`), in image pixels;
+            horizontal detections carry their per-class boxes.
 
         Raises:
             ValueError: If the model has no second HOD-Net branch.
@@ -158,18 +199,22 @@ class SceneGraphGenerator(nn.Module):
         if self.coarse is None:
             raise ValueError("SGDet needs both HOD-Net branches (load an SGDet checkpoint)")
         device = self.detector.pixel_mean.device
+        hbb = self.box_type == "hbb"
         hodnet = HODNet(self.detector, self.coarse)
         found = hodnet.detect(image.to(device), size_divisor=self.size_divisor)
-        return select_detections(found)
+        return select_detections(
+            found, HBB_SGDET_SCORE_THRESHOLDS if hbb else SGDET_SCORE_THRESHOLDS
+        )
 
     def prepare(
-        self, image: torch.Tensor, boxes: torch.Tensor
+        self, image: torch.Tensor, boxes: torch.Tensor, clip: bool = True
     ) -> tuple[torch.Tensor, torch.Tensor, tuple[int, int]]:
         """Build the network input (rescale, normalise, pad) and scale the boxes.
 
         Args:
             image: ``(3, H, W)`` RGB pixels in ``[0, 255]``.
-            boxes: ``(N, 5)`` le90 boxes in image pixels.
+            boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes in image pixels.
+            clip: Clip horizontal boxes to the rescaled image (see :func:`rescale`).
 
         Returns:
             ``(batch, boxes, image_size)``: the ``(1, 3, H', W')`` normalised, padded input
@@ -177,7 +222,7 @@ class SceneGraphGenerator(nn.Module):
             ``(width, height)``.
         """
         device = self.detector.pixel_mean.device
-        resized, scaled = rescale(image.to(device), boxes.to(device), self.image_scale)
+        resized, scaled = rescale(image.to(device), boxes.to(device), self.image_scale, clip)
         batch, _ = self.detector.preprocess([resized])
         return batch, scaled, (int(batch.shape[-1]), int(batch.shape[-2]))
 
@@ -196,13 +241,13 @@ class SceneGraphGenerator(nn.Module):
 
         Args:
             batch: ``(1, 3, H, W)`` normalised, padded input.
-            boxes: ``(N, 5)`` le90 boxes in input pixels.
+            boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal boxes in input pixels.
             image_size: Padded ``(width, height)``.
             labels: ``(N,)`` object classes, from 1 (required for PredCls).
             filter_labels: Classes the pair filters read (see :meth:`RelationHead.forward`).
             logits: ``(N, C + 1)`` detector class logits (required for SGDet).
-            nms_boxes: ``(N, 5)`` boxes of the SGDet class NMS (the detections in image
-                pixels).
+            nms_boxes: Boxes of the SGDet class NMS, in image pixels: the ``(N, 5)``
+                detections, or the ``(N, C + 1, 4)`` per-class boxes of horizontal ones.
 
         Returns:
             The scene graph, boxes in input pixels.
@@ -232,20 +277,31 @@ class SceneGraphGenerator(nn.Module):
 
         Args:
             image: ``(3, H, W)`` RGB pixels in ``[0, 255]``.
-            boxes: ``(N, 5)`` le90 object boxes in image pixels (required for PredCls and
-                SGCls; SGDet detects its own).
-            labels: ``(N,)`` object classes, from 1 (required for PredCls).
-            filter_labels: Classes the semantic filter and PPG read; the legacy SGCls
-                evaluation passes the ground truth.
+            boxes: ``(N, 5)`` le90 or ``(N, 4)`` horizontal object boxes in image pixels,
+                matching the model's box type. Required for PredCls and SGCls. In SGDet,
+                optional ground truth: with ``labels``, the pair filters of a horizontal-box
+                model read the ground-truth class matched to each detection
+                (:func:`~eosgg.models.relation.objects.match_labels`), as the legacy
+                evaluation did; the oriented SGDet model filters no pairs and ignores them.
+            labels: ``(N,)`` object classes of ``boxes``, from 1 (required for PredCls).
+            filter_labels: PredCls and SGCls: classes the semantic filter and PPG read; the
+                legacy SGCls evaluation passes the ground truth. Ignored in SGDet.
 
         Returns:
             The scene graph, with the given or detected boxes (image pixels).
 
         Raises:
-            ValueError: If ``boxes`` is missing in PredCls or SGCls.
+            ValueError: If ``boxes`` is missing in PredCls or SGCls, or does not match the
+                model's box type.
         """
+        expected = 4 if self.box_type == "hbb" else 5
+        if boxes is not None and boxes.shape[-1] != expected:
+            raise ValueError(
+                f"this {self.box_type} model takes (N, {expected}) boxes, got {tuple(boxes.shape)}"
+            )
         if self.task == "sgdet":
-            return self._forward_sgdet(image, filter_labels)
+            ground_truth = None if boxes is None or labels is None else (boxes, labels)
+            return self._forward_sgdet(image, ground_truth)
         if boxes is None:
             raise ValueError(f"{self.task} needs the object boxes")
         batch, scaled, size = self.prepare(image, boxes)
@@ -260,31 +316,48 @@ class SceneGraphGenerator(nn.Module):
         graph.boxes = boxes.to(device)
         return graph
 
-    def _forward_sgdet(self, image: torch.Tensor, filter_labels: torch.Tensor | None) -> SceneGraph:
+    def _forward_sgdet(
+        self, image: torch.Tensor, ground_truth: tuple[torch.Tensor, torch.Tensor] | None
+    ) -> SceneGraph:
         """Detect the objects, then predict the scene graph on the 1024-pixel input.
 
         Args:
             image: ``(3, H, W)`` RGB pixels in ``[0, 255]``.
-            filter_labels: Classes the pair filters read, one per selected detection.
+            ground_truth: ``(boxes, labels)`` in image pixels, or ``None``; horizontal-box
+                models prune pairs with their classes matched to the detections.
 
         Returns:
-            The scene graph of the selected detections (image pixels).
+            The scene graph of the selected detections (image pixels). Horizontal boxes are
+            each detection's box for its final class, as the legacy post-processing reports.
         """
         found = self.detect(image)
-        batch, scaled, size = self.prepare(image, found.boxes)
+        hbb = self.box_type == "hbb"
+        batch, scaled, size = self.prepare(image, found.boxes, clip=False)
         if len(found) == 0:
             empty = found.boxes.new_zeros(0, self.relation.config.rpcm.num_predicates + 1)
             pairs = torch.zeros(0, 2, dtype=torch.int64, device=batch.device)
             return build_scene_graph(found.boxes, found.class_logits, empty, pairs)
+        filter_labels = None
+        nms_boxes = found.boxes
+        if hbb:
+            assert found.boxes_per_class is not None
+            nms_boxes = found.boxes_per_class
+            if ground_truth is not None:
+                gt_boxes, gt_labels = (t.to(batch.device) for t in ground_truth)
+                filter_labels = match_labels(found.boxes, gt_boxes, gt_labels)
         graph = self.predict_input(
             batch,
             scaled,
             size,
-            filter_labels=None if filter_labels is None else filter_labels.to(batch.device),
+            filter_labels=filter_labels,
             logits=found.class_logits,
-            nms_boxes=found.boxes,
+            nms_boxes=nms_boxes,
         )
-        graph.boxes = found.boxes
+        if hbb:
+            rows = torch.arange(len(found), device=nms_boxes.device)
+            graph.boxes = nms_boxes[rows, graph.labels.to(nms_boxes.device)]
+        else:
+            graph.boxes = found.boxes
         return graph
 
 
@@ -297,8 +370,8 @@ def load_rpcm_checkpoint(
     """Build a scene graph generator from a published RPCM checkpoint.
 
     Args:
-        path: ``LOBB_RPCM_PredCls.pth``, ``LOBB_RPCM_SGCls.pth`` or ``LOBB_RPCM_SGDet.pth``
-            (mmrotate format).
+        path: ``L{OBB,HBB}_RPCM_{PredCls,SGCls,SGDet}.pth`` (mmrotate / mmdet format); the
+            box type is read from its detector.
         task: Task the checkpoint was trained for (sets the graph steps and pair filtering,
             see :meth:`RelationHeadConfig.for_task`; SGDet also keeps HOD-Net's second
             branch).
@@ -317,28 +390,29 @@ def load_rpcm_checkpoint(
     if class_names is not None and checkpoint_classes and list(class_names) != checkpoint_classes:
         raise ValueError("class_names must equal the checkpoint classes, in the same order")
     detector_state = convert_oriented_rcnn(state, "")
-    detector = OrientedRCNN(infer_config(detector_state))
-    detector.load_state_dict(detector_state)
+    box_type = box_type_of(detector_state)
+    detector = build_detector(detector_state)
     relation_state = convert_relation_head(
-        strip_prefix(state, "roi_heads.relation."), allowed_pairs
+        strip_prefix(state, "roi_heads.relation."), allowed_pairs, box_type
     )
-    config = _relation_config(relation_state, detector.config.fpn_channels).for_task(task)
-    relation = RelationHead(config, allowed_pairs)
+    config = _relation_config(relation_state, detector.config.fpn_channels, box_type)
+    relation = RelationHead(config.for_task(task), allowed_pairs)
     relation.load_state_dict(relation_state)
     coarse = None
     if task == "sgdet":
-        coarse_state = convert_oriented_rcnn(state, "_d2")
-        coarse = OrientedRCNN(infer_config(coarse_state))
-        coarse.load_state_dict(coarse_state)
+        coarse = build_detector(convert_oriented_rcnn(state, "_d2"))
     return SceneGraphGenerator(detector, relation, coarse=coarse).eval()
 
 
-def _relation_config(state: dict[str, torch.Tensor], roi_channels: int) -> RelationHeadConfig:
+def _relation_config(
+    state: dict[str, torch.Tensor], roi_channels: int, box_type: BoxType
+) -> RelationHeadConfig:
     """Read the relation head widths from its converted state dict.
 
     Args:
         state: :class:`RelationHead` state dict.
         roi_channels: Channels of the detector's pyramid levels.
+        box_type: Box type of the detector.
 
     Returns:
         The configuration (task and graph steps left at their defaults).
@@ -354,7 +428,7 @@ def _relation_config(state: dict[str, torch.Tensor], roi_channels: int) -> Relat
         word_dim=int(state["predictor.obj_embed.weight"].shape[1]),
         mlp_dim=int(state["predictor.post_emb.weight"].shape[0]) // 2,
     )
-    return RelationHeadConfig(rpcm=rpcm, roi_channels=roi_channels)
+    return RelationHeadConfig(rpcm=rpcm, roi_channels=roi_channels, box_type=box_type)
 
 
 def save_sgg(
@@ -414,15 +488,15 @@ def load_sgg(path: Path) -> tuple[SceneGraphGenerator, list[str], list[str]]:
     if checkpoint.get("format") != EOSGG_SGG_FORMAT:
         raise ValueError(f"{path} is not an eosgg scene graph checkpoint ({EOSGG_SGG_FORMAT})")
     stored = dict(checkpoint["relation_config"])
+    detector = build_detector(checkpoint["detector"])
+    # Checkpoints written before horizontal boxes were supported have no box type.
+    stored.setdefault("box_type", detector.box_type)
     config = RelationHeadConfig(**{**stored, "rpcm": RPCMConfig(**stored["rpcm"])})
-    detector = OrientedRCNN(infer_config(checkpoint["detector"]))
-    detector.load_state_dict(checkpoint["detector"])
     relation = RelationHead(config, checkpoint["relation"]["semantic_filter.allowed"])
     relation.load_state_dict(checkpoint["relation"])
     coarse = None
     if "coarse" in checkpoint:
-        coarse = OrientedRCNN(infer_config(checkpoint["coarse"]))
-        coarse.load_state_dict(checkpoint["coarse"])
+        coarse = build_detector(checkpoint["coarse"])
     model = SceneGraphGenerator(
         detector,
         relation,

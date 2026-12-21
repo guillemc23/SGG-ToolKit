@@ -10,6 +10,7 @@ from PIL import Image
 
 from eosgg.data.star_annotations import StarImage, read_cache
 from eosgg.models.convert import load_mmdet_checkpoint
+from eosgg.models.detectors.two_stage import BoxType
 from eosgg.models.relation.head import SceneGraph
 from eosgg.models.relation.pairs import allowed_class_pairs
 from eosgg.models.sgg import SceneGraphGenerator, load_rpcm_checkpoint, load_sgg, save_sgg
@@ -26,15 +27,16 @@ TaskOption = Literal["predcls", "sgcls", "sgdet"]
 
 @app.command(
     help=(
-        "Convert a published RPCM checkpoint (LOBB_RPCM_PredCls.pth, LOBB_RPCM_SGCls.pth or "
-        "LOBB_RPCM_SGDet.pth) into an eosgg scene graph checkpoint. The semantic filter's "
-        "allowed class pairs are read from the annotation cache's training split; SGDet "
-        "checkpoints keep both HOD-Net branches."
+        "Convert a published RPCM checkpoint (LOBB_RPCM_* with oriented boxes or LHBB_RPCM_* "
+        "with horizontal boxes, for PredCls, SGCls or SGDet) into an eosgg scene graph "
+        "checkpoint. The semantic filter's allowed class pairs are read from the annotation "
+        "cache's training split; SGDet checkpoints keep both HOD-Net branches."
     )
 )
 def convert(
     checkpoint: Annotated[
-        Path, typer.Argument(exists=True, dir_okay=False, help="mmrotate RPCM .pth file.")
+        Path,
+        typer.Argument(exists=True, dir_okay=False, help="mmrotate / mmdet RPCM .pth file."),
     ],
     output: Annotated[Path, typer.Argument(help="eosgg checkpoint to write.")],
     annotations: Annotated[
@@ -64,8 +66,8 @@ def convert(
     model = load_rpcm_checkpoint(checkpoint, task, allowed, classes)
     save_sgg(model, output, classes, list(vocab.predicates[1:]))
     typer.echo(
-        f"wrote {output} ({task}, {len(classes)} classes, {len(vocab.predicates) - 1} "
-        f"predicates, {int(allowed.sum())} allowed class pairs)"
+        f"wrote {output} ({task}, {model.box_type} boxes, {len(classes)} classes, "
+        f"{len(vocab.predicates) - 1} predicates, {int(allowed.sum())} allowed class pairs)"
     )
 
 
@@ -97,15 +99,17 @@ def predict(
     gt_filter: Annotated[
         bool,
         typer.Option(
-            help="SGCls: prune pairs with the ground-truth classes, as the legacy evaluation "
-            "did, instead of the predicted ones. No effect in PredCls and SGDet."
+            help="Prune pairs with ground-truth classes, as the legacy evaluation did, instead "
+            "of predicted ones: in SGCls the annotated classes, in horizontal-box SGDet the "
+            "class of the annotated box each detection overlaps (IoU >= 0.5, else none). No "
+            "effect in PredCls and oriented SGDet."
         ),
     ] = True,
     min_side: Annotated[
         float,
         typer.Option(
             help="PredCls, SGCls: drop objects whose box has a side shorter than this (the "
-            "legacy loader dropped sides under 2 pixels); 0 keeps every object."
+            "legacy oriented-box loader dropped sides under 2 pixels); 0 keeps every object."
         ),
     ] = 0.0,
     top: Annotated[int, typer.Option(help="Print this many best triplets per image.")] = 5,
@@ -120,7 +124,9 @@ def predict(
     ``predicate_scores``, ``triple_scores``), ``objects`` (PredCls, SGCls: indices of the kept
     objects in the image's annotations; SGDet: ``-1`` for every detection), and the
     ``classes`` and ``predicate_names``. Class ``0`` marks an SGDet object the class NMS left
-    without a class (as in the legacy code).
+    without a class (as in the legacy code). Boxes are le90 ``(cx, cy, w, h, angle)`` or
+    ``(x1, y1, x2, y2)``, following the checkpoint's box type; the ground truth of a
+    horizontal-box model is the box enclosing each annotated polygon.
 
     Args:
         checkpoint: eosgg scene graph checkpoint.
@@ -129,7 +135,7 @@ def predict(
         image: Image file names.
         output: Output folder.
         device: Torch device.
-        gt_filter: Prune SGCls pairs with the ground-truth classes.
+        gt_filter: Prune SGCls and horizontal-box SGDet pairs with ground-truth classes.
         min_side: Smallest box side kept.
         top: Triplets printed per image.
         tf32: Allow TF32 in cuDNN convolutions and CUDA matmuls.
@@ -192,7 +198,7 @@ def _predict_one(
         model: Scene graph generator.
         dataset_root: STAR root.
         record: The image's annotations.
-        gt_filter: Prune SGCls pairs with the ground-truth classes.
+        gt_filter: Prune SGCls and horizontal-box SGDet pairs with ground-truth classes.
         min_side: Smallest box side kept.
 
     Returns:
@@ -201,12 +207,14 @@ def _predict_one(
     """
     with Image.open(dataset_root / record.file_name) as im:
         pixels = torch.from_numpy(np.asarray(im.convert("RGB")).copy()).permute(2, 0, 1)
-    if model.task == "sgdet":
-        detected: SceneGraph = model(pixels)
-        return detected, torch.full((len(detected.boxes),), -1, dtype=torch.int64)
-    boxes = poly2obb_min_area(torch.from_numpy(record.polygons)).float()
+    boxes = _ground_truth_boxes(record, model.box_type)
     labels = torch.from_numpy(record.labels)
-    objects = (boxes[:, 3] >= min_side).nonzero().flatten()
+    if model.task == "sgdet":
+        matched = gt_filter and model.box_type == "hbb"
+        detected: SceneGraph = model(pixels, boxes, labels) if matched else model(pixels)
+        return detected, torch.full((len(detected.boxes),), -1, dtype=torch.int64)
+    short_side = boxes[:, 3] if boxes.shape[1] == 5 else (boxes[:, 2:] - boxes[:, :2]).amin(1)
+    objects = (short_side >= min_side).nonzero().flatten()
     boxes, labels = boxes[objects], labels[objects]
     graph: SceneGraph = model(
         pixels,
@@ -215,3 +223,21 @@ def _predict_one(
         labels if gt_filter else None,
     )
     return graph, objects
+
+
+def _ground_truth_boxes(record: StarImage, box_type: BoxType) -> torch.Tensor:
+    """Ground-truth boxes of an image in a model's box type.
+
+    Args:
+        record: The image's annotations.
+        box_type: ``"obb"`` or ``"hbb"``.
+
+    Returns:
+        ``(N, 5)`` le90 minimum-area rectangles of the polygons, or ``(N, 4)`` boxes
+        ``(x1, y1, x2, y2)`` enclosing them; float32, image pixels.
+    """
+    polygons = torch.from_numpy(record.polygons)
+    if box_type == "obb":
+        return poly2obb_min_area(polygons).float()
+    points = polygons.reshape(-1, 4, 2)
+    return torch.cat((points.amin(dim=1), points.amax(dim=1)), dim=1).float()
