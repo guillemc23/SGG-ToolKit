@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-21T21:23+01:00
+updated: 2026-12-21T21:48+01:00
 tags:
   - meta
   - hot-cache
@@ -36,6 +36,11 @@ local-only ones.
 
 ## Recent Changes
 
+- 2026-12-21 21:48 +0100: HOD-Net patch-level mAP is 43.76, so the paper did not score
+  patches. Pyramid + full-resolution detections merged and scored on whole images give
+  54.04 (paper 55.9), with ship, boat, car, airplane and lattice tower within 0.25 points.
+  The paper likely detected at full resolution everywhere; the released code refines only
+  ship tiles. Next: a test-split run with `refine_classes=None`.
 - 2026-12-21 21:23 +0100: patch-level HOD-Net scoring as mmrotate scores a split dataset:
   `detector predict --patches` (full branch on 1024 / 200 px patches, not merged) and
   `detector evaluate` per patch, with ground truth at polygon IoF 0.7 ([[eosgg.ops.polygon]],
@@ -92,9 +97,9 @@ local-only ones.
 
 - Next: the user reviews PR #9 (Phase 5). Then training (Phase 6). SGDet on dense images
   needs pair chunking in RPCM (`perf:`).
-- HOD-Net mAP gap (51.80 vs 55.9): half-resolution inference explains part of it. The
-  patch-level run (`outputs/eval/obb_detector_patches`) will show whether the paper scored
-  1024 px split patches; evaluate with `eosgg detector evaluate ... --split test`.
+- HOD-Net mAP gap (51.80 vs 55.9): not patch scoring (43.76). Pyramid + full resolution
+  gives 54.04; next is the direct test with `HODNetConfig(refine_classes=None)` on the test
+  split (no CLI flag yet). Outputs are in `outputs/eval/` (git-ignored).
 - Converted weights (git-ignored): `checkpoints/hodnet_obb_swin_l.pt`, `rpcm_{predcls,sgcls,sgdet}.pt`, from
   `/mnt/d/star/weights/`.
 - Dataset: `/mnt/d/star`; cache via `eosgg data prepare-annotations`.

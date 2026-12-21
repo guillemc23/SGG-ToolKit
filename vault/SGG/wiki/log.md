@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-21T21:23+01:00
+updated: 2026-12-21T21:48+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,17 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-21 21:48 +0100] engineering | Phase 5 patch-level HOD-Net results
+
+- Operation: `eng-phase-5-patch-results`, on branch `feat/phase-5-evaluation` (PR #9).
+- The test-split patch run finished at 21:46. Patch-level mAP is 43.76 (pyramid 51.80,
+  paper 55.9), so the paper did not score split patches.
+- Offline merges of the two detection folders (scratch script, not committed): full
+  resolution only 43.58; pyramid + full resolution **54.04**, with ship, boat, car, airplane
+  and lattice tower within 0.25 points of the paper. The paper likely detected at full
+  resolution everywhere. Recorded in [[Phase 5 Evaluation]] and [[STAR Benchmark Results]].
+- Next: the direct test, the whole test split with `HODNetConfig(refine_classes=None)`.
 
 ## [2026-12-21 21:23 +0100] engineering | Phase 5 patch-level detection scoring
 

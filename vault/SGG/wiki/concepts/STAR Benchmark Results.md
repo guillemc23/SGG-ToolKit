@@ -76,3 +76,10 @@ is 50.11 (paper 50.23) for OBB PredCls, 37.81 (37.89) for OBB SGCls and 48.25 (4
 HBB PredCls. The OBB HOD-Net reaches 51.80 mAP against 55.9 on the same ground truth; part of
 the gap is the legacy half-resolution inference (cars, airplanes and boarding bridges fall
 short), and the rest is still open.
+
+Update (2026-12-21 21:48 +0100): scoring 1024 px split patches gives only 43.76 mAP, so the
+paper did not use patch-level scoring. Merging full-resolution detections with the pyramid
+and scoring whole images gives **54.04**, and ship, boat, car, airplane and lattice tower
+then match the paper within 0.25 points. The paper's run likely detected at full resolution
+everywhere, while the released code refines only around ships. Details in
+[[Phase 5 Evaluation]].

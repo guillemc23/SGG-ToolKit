@@ -3,7 +3,7 @@ type: engineering
 title: "Phase 5 Evaluation"
 status: developing
 created: 2026-12-21T02:23+01:00
-updated: 2026-12-21T21:23+01:00
+updated: 2026-12-21T21:48+01:00
 tags:
   - engineering
   - changelog
@@ -136,9 +136,9 @@ published checkpoints, full precision (no TF32), on the RTX PRO 5000 laptop GPU.
   (runway, dams) that only the coarse levels see, and does not help cars. The car gap comes
   from a few dense images (car AP is 67.8 on the subset, 49.7 on the whole split), so
   resolution explains part of the gap but not all of it.
-- Still open: whether the paper scored 1024 px split patches (mmrotate's `DOTADataset` on
-  `test/annfiles/`, as the legacy config suggests) or used another checkpoint. Patch-level
-  scoring was added at 12:08 (next section) to test this.
+- ~~Still open: whether the paper scored 1024 px split patches (mmrotate's `DOTADataset` on
+  `test/annfiles/`, as the legacy config suggests) or used another checkpoint.~~ It did not
+  (43.76 mAP at patch level); see the results below (2026-12-21 21:48 +0100).
 
 ### Patch-level detection scoring (2026-12-21 12:08 +0100)
 
@@ -156,8 +156,57 @@ mmrotate or shapely:
   object that two patches share is counted in both ([[eosgg.cli]]).
 
 The test-split run (`outputs/eval/obb_detector_patches`) started at 12:09. A reboot stopped
-it at 211 of 264 images (last file 13:02); it was resumed with `--skip-existing` at 20:57.
-Results pending.
+it at 211 of 264 images (last file 13:02); it was resumed with `--skip-existing` at 20:57
+and finished at 21:46 (about 1 h 45 min of GPU time in all; 23,702 patches).
+
+### Results: patches alone do not match, the union does (2026-12-21 21:48 +0100)
+
+Patch-level scoring gives **43.76 mAP**, below the whole-image 51.80, so the paper did not
+score split patches. Its per-class pattern still says a lot. Two more variants were built
+offline from the two detection folders, with no new inference: a scratch script
+(`outputs/eval/merge_patches_scratch.py`, not committed) merges each image's patches with
+the per-class rotated NMS at 0.4, alone or together with the pyramid detections (one more
+level, as `HODNet.detect` merges levels). Both are scored on whole images.
+
+| Class | Paper | Pyramid (whole image) | Patches (per patch) | Full resolution only | Pyramid + full resolution |
+| --- | --- | --- | --- | --- | --- |
+| **mAP** | **55.9** | **51.80** | **43.76** | **43.58** | **54.04** |
+| ship | 65.2 | 63.96 | 59.05 | 65.22 | 64.98 |
+| boat | 32.6 | 29.82 | 29.45 | 32.58 | 32.65 |
+| truck | 53.4 | 55.86 | 50.24 | 51.66 | 54.63 |
+| car | 66.4 | 49.71 | 66.10 | 66.07 | 66.36 |
+| airplane | 89.7 | 80.81 | 89.46 | 89.68 | 89.66 |
+| crane | 69.3 | 67.38 | 68.12 | 69.35 | 72.47 |
+| boarding bridge | 63.1 | 49.99 | 61.73 | 62.90 | 61.67 |
+| tank | 59.3 | 52.16 | 55.55 | 56.03 | 59.81 |
+| lattice tower | 57.6 | 54.18 | 56.35 | 57.63 | 57.42 |
+| runway | 35.7 | 36.23 | 0.00 | 0.00 | 36.18 |
+| ship lock | 46.9 | 27.27 | 0.00 | 0.00 | 27.27 |
+| dock | 29.4 | 29.09 | 23.44 | 23.08 | 28.85 |
+| gravity dam | 78.6 | 85.85 | 59.09 | 21.49 | 85.85 |
+
+(Paper: HOD-Net† Swin-L, OBB, Table 2; the paper elides the other 35 classes.)
+
+- **Small classes match full-resolution inference.** With full-resolution windows, ship,
+  boat, car, airplane and lattice tower come within 0.25 points of the paper, and boarding
+  bridge within 1.5. Run on half-resolution tiles (ship-triggered refinement only), they fall
+  2 to 17 points short.
+- **Large classes match the pyramid.** Runways, dams and docks never fit a 1024 px window:
+  patch ground truth keeps 5 of 195 runways at IoF 0.7. Only the coarse levels find them, and
+  the pyramid matches the paper on runway (36.23 vs 35.7) and dock (29.09 vs 29.4).
+- **The union reaches 54.04**, 1.9 points short of 55.9, with every small class on par.
+  The largest gains over the pyramid are car +16.6, boarding bridge +11.7, smoke +11.3,
+  cooling tower +10.3 and airplane +8.9. The largest losses are tennis court −7.4,
+  bridge −4.6 and baseball diamond −4.4. The visible residuals are ship lock (27.27 vs 46.9,
+  only 10 test objects) and gravity dam (85.85 vs 78.6, 11 objects); the rest sits in the
+  elided classes.
+- **Reading:** the paper's numbers look like whole-image scoring of HOD-Net with
+  full-resolution detection everywhere, not only around ships. The released code refines
+  only ship tiles (`refine_classes=(1,)`, [[Phase 3 Detector]]). The scratch union is an
+  approximation: it uses the 1024 / 200 px split grid, whereas the code's refinement cuts four
+  sub-tiles out of each half-resolution tile. `HODNetConfig(refine_classes=None)` refines
+  every tile with a detection, which is the direct test; it has not been run on the test
+  split yet.
 
 ## Deviations and open points
 
