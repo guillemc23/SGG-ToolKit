@@ -3,7 +3,7 @@ type: engineering
 title: "Phase 4 Relation"
 status: developing
 created: 2026-12-20T14:02+01:00
-updated: 2026-12-20T14:53+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - engineering
   - changelog
@@ -139,5 +139,6 @@ The vault commit that records this phase comes after them.
 
 - **SGDet** (`LOBB_RPCM_SGDet.pth`; predicted boxes from HOD-Net, whole-image path for the
   17 % of relations that cross 1024 px tiles) and the **HBB** checkpoints: Phase 4b.
+  Update 2026-12-20 16:04 +0100: OBB SGDet is done in [[Phase 4b SGDet]]; HBB moves to Phase 4c.
 - Other relation heads (Motifs, IMP, GPS-Net, SHA, HetSGG, PE-Net): later.
 - **Evaluation** (R@K, mR@K, HMR) and training: Phase 5.

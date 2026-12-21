@@ -3,7 +3,7 @@ type: meta
 title: Wiki Index
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T14:56+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - meta
   - index
@@ -58,12 +58,14 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/decisions/ADR-0007 STAR annotation source and split|ADR-0007]]: VG JSONs as source, official folder split, min-area OBBs
   - [[wiki/engineering/decisions/ADR-0008 Detector port and checkpoint conversion|ADR-0008]]: torchvision-based HOD-Net port, mmrotate checkpoint conversion, background-first labels
   - [[wiki/engineering/decisions/ADR-0009 Relation head port and legacy-exact preprocessing|ADR-0009]]: RPCM + PPG port, bit-exact OpenCV resize and fillPoly, explicit SGCls ground-truth filter
+  - [[wiki/engineering/decisions/ADR-0010 SGDet port and legacy tie behaviour|ADR-0010]]: SGDet without pair pruning, exact detection selection and class NMS, duplicate-detection ties, converted file sizes, the OpenCV choice
 - Changelogs
   - [[wiki/engineering/changes/Phase 0 Rules and restructure|Phase 0]]: rules, tooling, restructure (2026-12-20)
   - [[wiki/engineering/changes/Phase 1 Structures and ops|Phase 1]]: box structures and pure-PyTorch ops (implemented 2026-12-20 02:11, MMCV parity 02:45, branch `feat/phase-1-structures-ops`)
   - [[wiki/engineering/changes/Phase 2 Data|Phase 2]]: torchgeo-compatible STAR data pipeline (started 2026-12-20 02:51, implemented 03:08, branch `feat/phase-2-data`)
   - [[wiki/engineering/changes/Phase 3 Detector|Phase 3]]: HOD-Net inference in plain PyTorch, checkpoint converter, legacy parity (started 2026-12-20 03:20, implemented 04:19, CLI-checked 13:54, merged in PR #4)
-  - [[wiki/engineering/changes/Phase 4 Relation|Phase 4]]: PPG pair pruning and RPCM for OBB PredCls / SGCls, legacy parity with the published weights (started 2026-12-20 14:02, implemented 14:50, branch `feat/phase-4-relation`)
+  - [[wiki/engineering/changes/Phase 4 Relation|Phase 4]]: PPG pair pruning and RPCM for OBB PredCls / SGCls, legacy parity with the published weights (started 2026-12-20 14:02, implemented 14:50, PR #5)
+  - [[wiki/engineering/changes/Phase 4b SGDet|Phase 4b]]: OBB SGDet with the whole HOD-Net, legacy parity with the published SGDet weights (started 2026-12-20 15:03, implemented 16:02, branch `feat/phase-4b-sgdet-hbb`)
 
 ## Questions
 

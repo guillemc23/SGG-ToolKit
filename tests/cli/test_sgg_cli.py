@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 from PIL import Image
 from tests.models import detector_fixture as fx
@@ -10,6 +11,8 @@ from typer.testing import CliRunner
 
 from eosgg.cli.main import app
 from eosgg.data.star_annotations import StarImage, Vocabulary, write_cache
+from eosgg.models.detectors.hodnet import HODNet
+from eosgg.models.detectors.roi_head import Detections
 from eosgg.models.relation.head import RelationHead, RelationHeadConfig
 from eosgg.models.relation.rpcm import RPCMConfig
 from eosgg.models.sgg import EOSGG_SGG_FORMAT, load_sgg
@@ -147,3 +150,35 @@ def test_convert_rejects_other_classes_and_predict_unknown_image(tmp_path: Path)
     result = runner.invoke(app, args)
     assert result.exit_code == 1
     assert "9999.png" in result.output
+
+
+def test_sgdet_convert_and_predict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _rpcm_checkpoint(tmp_path / "rpcm.pth")
+    cache = _annotations(tmp_path)
+    converted = tmp_path / "sgdet.pt"
+    args = ["sgg", "convert", str(source), str(converted), "--annotations", str(cache),
+            "--task", "sgdet"]  # fmt: skip
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    model, _, _ = load_sgg(converted)
+    assert model.task == "sgdet" and model.coarse is not None
+
+    boxes = torch.tensor([[30.0, 20.0, 30.0, 12.0, 0.0], [70.0, 40.0, 30.0, 18.0, 0.2]])
+
+    def detect(self: HODNet, image: torch.Tensor, size_divisor: int = 1) -> Detections:
+        logits = torch.zeros(2, len(CLASSES) + 1)
+        logits[0, 1], logits[1, 3] = 4.0, 4.0
+        return Detections(
+            boxes, torch.tensor([0.9, 0.8]), torch.tensor([1, 3]), logits, torch.arange(2)
+        )
+
+    monkeypatch.setattr(HODNet, "detect", detect)
+    out = tmp_path / "graphs"
+    args = ["sgg", "predict", str(converted), str(tmp_path), "--annotations", str(cache),
+            "--image", "0001.png", "--output", str(out), "--device", "cpu"]  # fmt: skip
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert "2 detections, 2 pairs" in result.output
+    graph = torch.load(out / "0001.pt", weights_only=True)
+    assert graph["objects"].tolist() == [-1, -1]
+    assert torch.equal(graph["boxes"], boxes)

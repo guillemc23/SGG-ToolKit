@@ -30,6 +30,7 @@ import torch.nn.functional as F  # noqa: N812
 from torch import nn
 
 from eosgg.models.relation.geometry import box_info, obb_info, pair_info
+from eosgg.models.relation.objects import greedy_class_nms
 
 __all__ = [
     "MLP",
@@ -41,7 +42,7 @@ __all__ = [
     "onehot_logits",
 ]
 
-Task = Literal["predcls", "sgcls"]
+Task = Literal["predcls", "sgcls", "sgdet"]
 
 _EPS = 1e-7  # legacy denominators: messages / (count + 1e-7)
 
@@ -449,11 +450,16 @@ class RPCMPredictor(nn.Module):
         pairs: torch.Tensor,
         labels: torch.Tensor | None = None,
         logits: torch.Tensor | None = None,
+        nms_boxes: torch.Tensor | None = None,
+        nms_threshold: float = 0.5,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Predict object classes and predicates.
 
-        Give ``labels`` for PredCls (the classes are kept) or ``logits`` for SGCls (the
-        classes are refined from the detector's distribution).
+        Give ``labels`` for PredCls (the classes are kept) or ``logits`` for SGCls and SGDet
+        (the classes are refined from the detector's distribution). With ``nms_boxes``
+        (SGDet), the refined classes that select the word embeddings come from the legacy
+        greedy per-class NMS (:func:`~eosgg.models.relation.objects.greedy_class_nms`)
+        instead of an argmax.
 
         Args:
             roi_features: ``(N, feature_dim)`` detector features of the objects.
@@ -462,7 +468,11 @@ class RPCMPredictor(nn.Module):
             image_size: ``(width, height)`` of the input image.
             pairs: ``(P, 2)`` int64 ``(subject, object)`` indices, ``P >= 1``.
             labels: ``(N,)`` int64 given object classes, from 1 (PredCls).
-            logits: ``(N, C + 1)`` detector class logits, background first (SGCls).
+            logits: ``(N, C + 1)`` detector class logits, background first (SGCls, SGDet).
+            nms_boxes: ``(N, 5)`` le90 boxes for the class NMS (SGDet; the legacy code uses
+                the full-resolution detections).
+            nms_threshold: Rotated IoU of the class NMS (legacy
+                ``TEST.RELATION.LATER_NMS_PREDICTION_THRES``: 0.5).
 
         Returns:
             ``(object_logits (N, C + 1), predicate_logits (P, R + 1))``, background first.
@@ -494,7 +504,12 @@ class RPCMPredictor(nn.Module):
             embed = _class_embedding(self.obj_embed1, None, logits)
             hidden = self.lin_obj_cyx(torch.cat((objects, embed, pos), dim=-1))
             object_logits = self.out_obj(hidden)
-            classes = object_logits[:, 1:].argmax(dim=1) + 1
+            if nms_boxes is None:
+                classes = object_logits[:, 1:].argmax(dim=1) + 1
+            else:
+                classes = greedy_class_nms(
+                    object_logits, nms_boxes, nms_threshold, background=-1.0, overwrite=True
+                ).to(object_logits.device)
 
         # Subject / object fusion, computed per object then gathered per pair.
         mlp = self.config.mlp_dim

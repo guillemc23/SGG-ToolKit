@@ -3,7 +3,7 @@ type: module
 title: "eosgg.cli"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T14:55+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - engineering
   - module
@@ -84,3 +84,18 @@ uv run eosgg sgg predict checkpoints/rpcm_predcls.pt /mnt/d/star/STAR/STAR \
   `--min-side 2` drops boxes the legacy DOTA loader drops (default 0, keep all). TF32 is off
   unless `--tf32`, and the previous setting is restored.
 - Tested in CI with a tiny mmrotate-layout checkpoint (`tests/cli/test_sgg_cli.py`).
+
+### SGDet (Phase 4b, 2026-12-20 15:19 +0100, `b78fb9e`)
+
+```bash
+uv run eosgg sgg convert /mnt/d/star/weights/LOBB_RPCM_SGDet.pth checkpoints/rpcm_sgdet.pt \
+    --annotations data/processed/star_sgg.h5 --task sgdet                       # 22 s, 3.1 GB
+uv run eosgg sgg predict checkpoints/rpcm_sgdet.pt /mnt/d/star/STAR/STAR \
+    --annotations data/processed/star_sgg.h5 --image 0701.png --image 0717.png  # 0701: ~20 s
+```
+
+- `predict` on an SGDet checkpoint ignores the annotations' boxes: it prints
+  `N detections, P pairs`, writes `objects` as `-1` per detection (no annotation behind them)
+  and the detections as `boxes`, `labels`, `scores`. `--gt-filter` and `--min-side` have no
+  effect. On 0701: 206 detections, 42,230 pairs; on 0717: 525 detections, 275,100 pairs, about
+  200 s (16:00 +0100, see [[Phase 4b SGDet]]).

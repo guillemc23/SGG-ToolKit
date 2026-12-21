@@ -1,4 +1,4 @@
-"""Scene graph generation on whole STAR images with given boxes (PredCls and SGCls).
+"""Scene graph generation on whole STAR images (PredCls, SGCls and SGDet).
 
 :class:`SceneGraphGenerator` pairs one HOD-Net branch (Swin-L Oriented R-CNN, the legacy
 ``RotatedTwoStageDetector_Mul`` branch 0) with a :class:`~eosgg.models.relation.head.RelationHead`.
@@ -7,9 +7,14 @@ image so its long side is 1024 pixels (bilinear, keeping the aspect ratio), norm
 it to a multiple of 32, and scales the boxes with it. Relations are predicted on that input and
 the boxes are returned in the original image pixels.
 
-The published RPCM checkpoints (``LOBB_RPCM_PredCls.pth``, ``LOBB_RPCM_SGCls.pth``) hold the
-whole HOD-Net and the relation head; :func:`load_rpcm_checkpoint` converts them and
-:func:`save_sgg` / :func:`load_sgg` store the result as a self-contained eosgg checkpoint.
+In SGDet the boxes come from the whole HOD-Net (both branches) run on the full-resolution
+image padded to a multiple of 32, as ``RotatedTwoStageDetector_Mul.batch`` does; the
+detections passed on are chosen by :func:`~eosgg.models.relation.objects.select_detections`.
+
+The published RPCM checkpoints (``LOBB_RPCM_PredCls.pth``, ``LOBB_RPCM_SGCls.pth``,
+``LOBB_RPCM_SGDet.pth``) hold the whole HOD-Net and the relation head;
+:func:`load_rpcm_checkpoint` converts them and :func:`save_sgg` / :func:`load_sgg` store the
+result as a self-contained eosgg checkpoint.
 """
 
 from collections.abc import Sequence
@@ -27,8 +32,16 @@ from eosgg.models.convert import (
     load_mmdet_checkpoint,
     strip_prefix,
 )
+from eosgg.models.detectors.hodnet import HODNet
 from eosgg.models.detectors.oriented_rcnn import OrientedRCNN
-from eosgg.models.relation.head import RelationHead, RelationHeadConfig, SceneGraph
+from eosgg.models.detectors.roi_head import Detections
+from eosgg.models.relation.head import (
+    RelationHead,
+    RelationHeadConfig,
+    SceneGraph,
+    build_scene_graph,
+)
+from eosgg.models.relation.objects import select_detections
 from eosgg.models.relation.rpcm import RPCMConfig, Task
 from eosgg.ops.resize import resize_bilinear_u8
 
@@ -91,10 +104,17 @@ class SceneGraphGenerator(nn.Module):
         detector: Oriented R-CNN (HOD-Net branch 0) whose backbone, neck and RoI head are used.
         relation: Relation head.
         image_scale: Long side of the network input (legacy: 1024).
+        coarse: HOD-Net branch ``_d2``; with ``detector`` it forms the SGDet object detector.
+        size_divisor: Padding multiple of the full-resolution SGDet detector input.
     """
 
     def __init__(
-        self, detector: OrientedRCNN, relation: RelationHead, image_scale: int = 1024
+        self,
+        detector: OrientedRCNN,
+        relation: RelationHead,
+        image_scale: int = 1024,
+        coarse: OrientedRCNN | None = None,
+        size_divisor: int = 32,
     ) -> None:
         """Store the parts.
 
@@ -102,20 +122,45 @@ class SceneGraphGenerator(nn.Module):
             detector: Oriented R-CNN.
             relation: Relation head.
             image_scale: Long side of the network input.
+            coarse: Second HOD-Net branch (SGDet).
+            size_divisor: Padding multiple of the SGDet detector input.
         """
         super().__init__()
         self.detector = detector
         self.relation = relation
         self.image_scale = image_scale
+        self.coarse = coarse
+        self.size_divisor = size_divisor
 
     @property
     def task(self) -> Task:
         """The relation head's task.
 
         Returns:
-            ``"predcls"`` or ``"sgcls"``.
+            ``"predcls"``, ``"sgcls"`` or ``"sgdet"``.
         """
         return self.relation.config.task
+
+    @torch.no_grad()
+    def detect(self, image: torch.Tensor) -> Detections:
+        """Detect the SGDet objects of an image with the whole HOD-Net.
+
+        Args:
+            image: ``(3, H, W)`` RGB pixels in ``[0, 255]``.
+
+        Returns:
+            The detections the relation head receives (see
+            :func:`~eosgg.models.relation.objects.select_detections`), in image pixels.
+
+        Raises:
+            ValueError: If the model has no second HOD-Net branch.
+        """
+        if self.coarse is None:
+            raise ValueError("SGDet needs both HOD-Net branches (load an SGDet checkpoint)")
+        device = self.detector.pixel_mean.device
+        hodnet = HODNet(self.detector, self.coarse)
+        found = hodnet.detect(image.to(device), size_divisor=self.size_divisor)
+        return select_detections(found)
 
     def prepare(
         self, image: torch.Tensor, boxes: torch.Tensor
@@ -144,6 +189,8 @@ class SceneGraphGenerator(nn.Module):
         image_size: tuple[int, int],
         labels: torch.Tensor | None = None,
         filter_labels: torch.Tensor | None = None,
+        logits: torch.Tensor | None = None,
+        nms_boxes: torch.Tensor | None = None,
     ) -> SceneGraph:
         """Predict a scene graph from a prepared input (see :meth:`prepare`).
 
@@ -153,13 +200,23 @@ class SceneGraphGenerator(nn.Module):
             image_size: Padded ``(width, height)``.
             labels: ``(N,)`` object classes, from 1 (required for PredCls).
             filter_labels: Classes the pair filters read (see :meth:`RelationHead.forward`).
+            logits: ``(N, C + 1)`` detector class logits (required for SGDet).
+            nms_boxes: ``(N, 5)`` boxes of the SGDet class NMS (the detections in image
+                pixels).
 
         Returns:
             The scene graph, boxes in input pixels.
         """
         features = self.detector.features(batch)
         graph: SceneGraph = self.relation(
-            features, self.detector.roi_head, boxes, image_size, labels, filter_labels
+            features,
+            self.detector.roi_head,
+            boxes,
+            image_size,
+            labels,
+            filter_labels,
+            logits=logits,
+            nms_boxes=nms_boxes,
         )
         return graph
 
@@ -167,7 +224,7 @@ class SceneGraphGenerator(nn.Module):
     def forward(
         self,
         image: torch.Tensor,
-        boxes: torch.Tensor,
+        boxes: torch.Tensor | None = None,
         labels: torch.Tensor | None = None,
         filter_labels: torch.Tensor | None = None,
     ) -> SceneGraph:
@@ -175,14 +232,22 @@ class SceneGraphGenerator(nn.Module):
 
         Args:
             image: ``(3, H, W)`` RGB pixels in ``[0, 255]``.
-            boxes: ``(N, 5)`` le90 object boxes in image pixels.
+            boxes: ``(N, 5)`` le90 object boxes in image pixels (required for PredCls and
+                SGCls; SGDet detects its own).
             labels: ``(N,)`` object classes, from 1 (required for PredCls).
             filter_labels: Classes the semantic filter and PPG read; the legacy SGCls
                 evaluation passes the ground truth.
 
         Returns:
-            The scene graph, with the given boxes (image pixels).
+            The scene graph, with the given or detected boxes (image pixels).
+
+        Raises:
+            ValueError: If ``boxes`` is missing in PredCls or SGCls.
         """
+        if self.task == "sgdet":
+            return self._forward_sgdet(image, filter_labels)
+        if boxes is None:
+            raise ValueError(f"{self.task} needs the object boxes")
         batch, scaled, size = self.prepare(image, boxes)
         device = batch.device
         graph = self.predict_input(
@@ -195,6 +260,33 @@ class SceneGraphGenerator(nn.Module):
         graph.boxes = boxes.to(device)
         return graph
 
+    def _forward_sgdet(self, image: torch.Tensor, filter_labels: torch.Tensor | None) -> SceneGraph:
+        """Detect the objects, then predict the scene graph on the 1024-pixel input.
+
+        Args:
+            image: ``(3, H, W)`` RGB pixels in ``[0, 255]``.
+            filter_labels: Classes the pair filters read, one per selected detection.
+
+        Returns:
+            The scene graph of the selected detections (image pixels).
+        """
+        found = self.detect(image)
+        batch, scaled, size = self.prepare(image, found.boxes)
+        if len(found) == 0:
+            empty = found.boxes.new_zeros(0, self.relation.config.rpcm.num_predicates + 1)
+            pairs = torch.zeros(0, 2, dtype=torch.int64, device=batch.device)
+            return build_scene_graph(found.boxes, found.class_logits, empty, pairs)
+        graph = self.predict_input(
+            batch,
+            scaled,
+            size,
+            filter_labels=None if filter_labels is None else filter_labels.to(batch.device),
+            logits=found.class_logits,
+            nms_boxes=found.boxes,
+        )
+        graph.boxes = found.boxes
+        return graph
+
 
 def load_rpcm_checkpoint(
     path: Path,
@@ -205,8 +297,11 @@ def load_rpcm_checkpoint(
     """Build a scene graph generator from a published RPCM checkpoint.
 
     Args:
-        path: ``LOBB_RPCM_PredCls.pth`` or ``LOBB_RPCM_SGCls.pth`` (mmrotate format).
-        task: Task the checkpoint was trained for (sets the graph steps: 4 or 3).
+        path: ``LOBB_RPCM_PredCls.pth``, ``LOBB_RPCM_SGCls.pth`` or ``LOBB_RPCM_SGDet.pth``
+            (mmrotate format).
+        task: Task the checkpoint was trained for (sets the graph steps and pair filtering,
+            see :meth:`RelationHeadConfig.for_task`; SGDet also keeps HOD-Net's second
+            branch).
         allowed_pairs: ``(C + 1, C + 1)`` allowed class pairs of the semantic filter.
         class_names: eosgg class names ``1 .. C``. The relation weights are indexed in the
             checkpoint's class order, so the names must match ``meta["CLASSES"]`` in order.
@@ -230,7 +325,12 @@ def load_rpcm_checkpoint(
     config = _relation_config(relation_state, detector.config.fpn_channels).for_task(task)
     relation = RelationHead(config, allowed_pairs)
     relation.load_state_dict(relation_state)
-    return SceneGraphGenerator(detector, relation).eval()
+    coarse = None
+    if task == "sgdet":
+        coarse_state = convert_oriented_rcnn(state, "_d2")
+        coarse = OrientedRCNN(infer_config(coarse_state))
+        coarse.load_state_dict(coarse_state)
+    return SceneGraphGenerator(detector, relation, coarse=coarse).eval()
 
 
 def _relation_config(state: dict[str, torch.Tensor], roi_channels: int) -> RelationHeadConfig:
@@ -290,6 +390,8 @@ def save_sgg(
             "relation_config": asdict(model.relation.config),
             "detector": model.detector.state_dict(),
             "relation": model.relation.state_dict(),
+            **({} if model.coarse is None else {"coarse": model.coarse.state_dict()}),
+            "size_divisor": model.size_divisor,
         },
         path,
     )
@@ -317,5 +419,15 @@ def load_sgg(path: Path) -> tuple[SceneGraphGenerator, list[str], list[str]]:
     detector.load_state_dict(checkpoint["detector"])
     relation = RelationHead(config, checkpoint["relation"]["semantic_filter.allowed"])
     relation.load_state_dict(checkpoint["relation"])
-    model = SceneGraphGenerator(detector, relation, int(checkpoint["image_scale"])).eval()
+    coarse = None
+    if "coarse" in checkpoint:
+        coarse = OrientedRCNN(infer_config(checkpoint["coarse"]))
+        coarse.load_state_dict(checkpoint["coarse"])
+    model = SceneGraphGenerator(
+        detector,
+        relation,
+        int(checkpoint["image_scale"]),
+        coarse=coarse,
+        size_divisor=int(checkpoint.get("size_divisor", 32)),
+    ).eval()
     return model, list(checkpoint["classes"]), list(checkpoint["predicates"])

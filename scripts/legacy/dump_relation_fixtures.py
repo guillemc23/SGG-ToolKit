@@ -332,8 +332,11 @@ def _setup_legacy(
 def _overrides(mode: str, width: int, steps: int, tiny: dict[str, int] | None) -> list[str]:
     """Legacy command-line overrides for the RPCM test scripts.
 
+    The SGDet script (``LOBB_RPCM_sgdet_train.sh``) turns the semantic filter off and sets
+    ``filter_method CF_filter``, which matches no pruning branch: every pair is kept.
+
     Args:
-        mode: ``predcls`` or ``sgcls``.
+        mode: ``predcls``, ``sgcls`` or ``sgdet``.
         width: Object feature width (detector FC width).
         steps: GCN update steps (``feat_update_step``).
         tiny: Small widths for the component fixture, or ``None``.
@@ -341,15 +344,16 @@ def _overrides(mode: str, width: int, steps: int, tiny: dict[str, int] | None) -
     Returns:
         ``KEY VALUE`` list.
     """
+    sgdet = mode == "sgdet"
     out = [
-        "MODEL.ROI_RELATION_HEAD.USE_GT_BOX", "True",
+        "MODEL.ROI_RELATION_HEAD.USE_GT_BOX", str(not sgdet),
         "MODEL.ROI_RELATION_HEAD.USE_GT_OBJECT_LABEL", str(mode == "predcls"),
         "MODEL.ROI_RELATION_HEAD.PREDICT_USE_BIAS", "False",
         "MODEL.ROI_RELATION_HEAD.PREDICTOR", "RPCM",
         "MODEL.ROI_BOX_HEAD.MLP_HEAD_DIM", str(width),
         "Type", "Large_RS_OBB",
-        "filter_method", "PPG",
-        "Sema_F", "True",
+        "filter_method", "CF_filter" if sgdet else "PPG",
+        "Sema_F", str(not sgdet),
         "feat_update_step", str(steps),
     ]  # fmt: skip
     if tiny is not None:
@@ -495,6 +499,8 @@ def _run(
     labels: torch.Tensor,
     image_size: tuple[int, int],
     mode: str,
+    proposal_in: Any = None,  # noqa: ANN401 (legacy BoxList)
+    scale: list[float] | None = None,
 ) -> dict[str, Any]:
     """Run the legacy relation head the way ``RotatedTwoStageDetector_Mul.forward`` does.
 
@@ -505,7 +511,10 @@ def _run(
         boxes: ``(N, 5)`` le90 ground-truth boxes in input pixels.
         labels: ``(N,)`` classes from 1.
         image_size: Padded input ``(W, H)``.
-        mode: ``predcls`` or ``sgcls``.
+        mode: ``predcls``, ``sgcls`` or ``sgdet``.
+        proposal_in: SGDet: the legacy proposals ``batch`` built (boxes in input pixels,
+            ``predict_logits``, ``boxes_per_cls``, ``pred_labels``, ``pred_scores``).
+        scale: SGDet: ``[w_f, h_f, hw_f]`` from full resolution to input pixels.
 
     Returns:
         Recorded intermediate results and outputs.
@@ -527,9 +536,16 @@ def _run(
             proposal.add_field("pred_labels", pred_labels)
             proposal.add_field("pred_scores", probs[torch.arange(len(probs)), pred_labels])
             recorder.data["det_logits"] = cls_score.clone()
-        _, result, _ = head(features, [proposal], None, OBj=roi_head)
+        if mode == "sgdet":
+            # RotatedTwoStageDetector_Mul.forward, "Sgdets" branch.
+            proposal = proposal_in
+            _, result, _ = head(features, [proposal], [proposal], OBj=roi_head, s_f=[scale])
+        else:
+            _, result, _ = head(features, [proposal], None, OBj=roi_head)
     out = recorder.data
     res = result[0]
+    if mode == "sgdet":
+        out["result/boxes"] = res.bbox.clone()
     for key in (
         "pred_labels",
         "pred_scores",
@@ -670,6 +686,248 @@ def components(
     output.parent.mkdir(parents=True, exist_ok=True)
     torch.save(out, output)
     typer.echo(f"wrote {output} ({output.stat().st_size / 1e6:.2f} MB)")
+
+
+def _per_class(
+    boxes: torch.Tensor, scores: torch.Tensor, labels: torch.Tensor, logits: torch.Tensor
+) -> tuple[list[np.ndarray], list[np.ndarray], list[np.ndarray]]:
+    """Detections as the legacy ``simple_test`` returns them: one array per class.
+
+    Args:
+        boxes: ``(N, 5)`` le90 boxes.
+        scores: ``(N,)`` scores.
+        labels: ``(N,)`` classes from 1.
+        logits: ``(N, 49)`` class logits, background first.
+
+    Returns:
+        ``(results, class logits, boxes per class)`` per class ``0 .. 47``: ``(n, 6)`` boxes
+        with scores, ``(n, 49)`` logits with the background last, ``(n, 49, 5)`` boxes;
+        each class sorted by decreasing score, like the legacy NMS output.
+    """
+    results, cls_scores, per_cls = [], [], []
+    background_last = [*range(1, 49), 0]
+    for cls in range(48):
+        index = (labels == cls + 1).nonzero().squeeze(1)
+        index = index[scores[index].argsort(descending=True)]
+        dets = torch.cat((boxes[index], scores[index, None]), dim=1)
+        results.append(dets.numpy().astype(np.float32).reshape(-1, 6))
+        cls_scores.append(logits[index][:, background_last].numpy().astype(np.float32))
+        per_cls.append(boxes[index, None].expand(-1, 49, 5).numpy().astype(np.float32))
+    return results, cls_scores, per_cls
+
+
+def _legacy_select(
+    batch: Callable[..., Any],
+    detections: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+    gt: tuple[torch.Tensor, torch.Tensor],
+    full_size: tuple[int, int],
+    scale: float,
+) -> tuple[Any, list[float]]:
+    """Run the legacy ``RotatedTwoStageDetector_Mul.batch`` on given detections.
+
+    Args:
+        batch: The legacy method.
+        detections: ``(boxes, scores, labels from 1, logits background first)``.
+        gt: ``(boxes, labels)`` ground truth at full resolution.
+        full_size: Full-resolution ``(W, H)``.
+        scale: Factor from full resolution to the network input (both axes).
+
+    Returns:
+        ``(proposals, [w_f, h_f, hw_f])`` as the legacy method returns them.
+    """
+    from types import SimpleNamespace
+
+    from maskrcnn_benchmark.structures.bounding_box import BoxList
+
+    per_class = _per_class(*detections)
+    gt_boxes, gt_labels = gt
+    width, height = full_size
+    factor = torch.tensor([scale, scale, scale, scale, 1.0], dtype=torch.float32)
+    target = BoxList(gt_boxes.clone(), (width, height), "xywha")
+    target.add_field("labels", gt_labels.clone())
+    target.add_field("target1", BoxList(gt_boxes * factor, (width, height), "xywha"))
+    target.add_field("data", {"img_metas": [SimpleNamespace(data={})]})
+    pad = (int(height * scale), int(width * scale), 3)
+    target.add_field("data1", {"img_metas": [SimpleNamespace(data={"pad_shape": pad})]})
+    target.add_field("relation", torch.zeros(0))
+    relation_cfg = SimpleNamespace(PREDICTOR="RPCM")
+    fake = SimpleNamespace(
+        training=False,
+        simple_test=lambda img, metas: ([per_class[0]], per_class[1], per_class[2]),
+        ori_cfg=SimpleNamespace(MODEL=SimpleNamespace(ROI_RELATION_HEAD=relation_cfg)),
+    )
+    image = torch.zeros(1, 3, height, width)
+    proposals, factors = batch(fake, image, [target])
+    return proposals, factors
+
+
+def _clustered_boxes(
+    count: int, clusters: int, width: int, height: int, gen: torch.Generator
+) -> torch.Tensor:
+    """Random le90 boxes in a few tight clusters, so that many pairs overlap.
+
+    Args:
+        count: Boxes.
+        clusters: Cluster centres.
+        width: Image width.
+        height: Image height.
+        gen: Random generator.
+
+    Returns:
+        ``(count, 5)`` float32 boxes.
+    """
+    base = _random_boxes(clusters, width, height, gen)
+    pick = torch.randint(0, clusters, (count,), generator=gen)
+    boxes = base[pick].clone()
+    boxes[:, :2] += torch.randn(count, 2, generator=gen) * boxes[:, 2:4].min(1)[0][:, None] * 0.1
+    boxes[:, 2:4] *= 1 + 0.1 * torch.randn(count, 2, generator=gen)
+    boxes[:, 4] += 0.05 * torch.randn(count, generator=gen)
+    return boxes.half().float()
+
+
+@app.command("sgdet-components", help="Dump tiny SGDet fixtures (small, committed).")
+def sgdet_components(
+    output: Annotated[Path, typer.Option(help="Fixture file to write.")] = (
+        REPO_ROOT / "tests" / "fixtures" / "sgdet_parity_v1.pt"
+    ),
+    seed: Annotated[int, typer.Option(help="Random seed.")] = 0,
+) -> None:
+    """Dump the SGDet fixture: detection selection, the two class NMS, and a tiny head.
+
+    Everything runs through the genuine legacy code: ``RotatedTwoStageDetector_Mul.batch``
+    with a stand-in ``simple_test`` returning given detections, ``obj_prediction_nms``,
+    ``RPCM.nms_per_cls``, and ``ROIRelationHead`` in SGDet mode.
+
+    Args:
+        output: Output file.
+        seed: Random seed.
+    """
+    from types import SimpleNamespace
+
+    tools = _detector_tools()
+    _, _, build_head = tools._builders()
+    tiny = {"pooling": 32, "hidden": 8, "embed": 10, "mlp": 16, "word": 12}
+    subs = {
+        "self.mlp_dim = 2048": f"self.mlp_dim = {tiny['mlp']}",
+        "self.embed_dim = 300": f"self.embed_dim = {tiny['word']}",
+    }
+    torch.manual_seed(seed)
+    gen = torch.Generator().manual_seed(seed)
+    head_class, cfg = _setup_legacy(_overrides("sgdet", tiny["pooling"], 3, tiny), subs, None)
+    batch = tools._legacy_hodnet_class().batch
+    utils = importlib.import_module(f"{REL}.utils_relation")
+    rpcm_class = sys.modules[f"{REL}.roi_relation_predictors"].RPCM
+    out: dict[str, Any] = {"meta/fixture_version": FIXTURE_VERSION}
+
+    # 1. Detection selection: score cascade, class-major order, zero-coordinate quirk.
+    full_w, full_h, scale = 768, 576, 1 / 3
+
+    def case(scores: list[float], labels: list[int], zero: dict[int, int] | None = None) -> None:
+        n = len(scores)
+        boxes = _random_boxes(n, full_w, full_h, gen).half().float()
+        for row, column in (zero or {}).items():
+            boxes[row, column] = 0.0
+        det = (
+            boxes,
+            torch.tensor(scores, dtype=torch.float32),
+            torch.tensor(labels),
+            torch.randn(n, 49, generator=gen).half().float(),
+        )
+        gt_boxes = torch.cat((boxes[: n // 2] * 1.02, _random_boxes(3, full_w, full_h, gen)))
+        gt = (gt_boxes.half().float(), torch.randint(1, 49, (len(gt_boxes),), generator=gen))
+        proposals, factors = _legacy_select(batch, det, gt, (full_w, full_h), scale)
+        key = f"select/{len([k for k in out if k.endswith('/in_boxes')])}"
+        out[f"{key}/in_boxes"], out[f"{key}/in_scores"] = det[0], det[1]
+        out[f"{key}/in_labels"], out[f"{key}/in_logits"] = det[2], det[3]
+        out[f"{key}/gt_boxes"], out[f"{key}/gt_labels"] = gt
+        out[f"{key}/boxes"] = proposals.get_field("boxes_per_cls")[:, 0].clone()
+        out[f"{key}/bbox"] = proposals.bbox.clone()
+        for field in ("predict_logits", "pred_labels", "pred_scores", "labels"):
+            out[f"{key}/{field}"] = proposals.get_field(field).clone()
+        out[f"{key}/factors"] = torch.tensor(factors, dtype=torch.float64)
+
+    case([0.9, 0.35, 0.8, 0.5, 0.1, 0.02], [3, 7, 3, 12, 7, 20])
+    case([0.9, 0.5, 0.15, 0.05], [5, 5, 9, 2])  # second class only from 0.1
+    case([0.8, 0.0002, 0.25], [11, 11, 11])  # one class at every threshold
+    case([0.9, 0.7, 0.6, 0.4, 0.3], [1, 2, 2, 4, 4], zero={1: 2, 3: 3})  # w = 0, h = 0
+    case([0.9, 0.7, 0.6, 0.4], [1, 2, 3, 4], zero={2: 1, 0: 3})  # cy = 0, h = 0
+
+    # 2. The two greedy class NMS on clustered boxes.
+    for index, (count, clusters) in enumerate(((12, 3), (40, 6), (25, 25))):
+        boxes = _clustered_boxes(count, clusters, full_w, full_h, gen)
+        logits = (torch.randn(count, 49, generator=gen) * 2).half().float()
+        per_cls = boxes[:, None].expand(count, 49, 5).contiguous()
+        post = utils.obj_prediction_nms(per_cls, logits, 0.5, flag=True)
+        fake = SimpleNamespace(type="Large_RS_OBB", nms_thresh=0.5)
+        decoder = rpcm_class.nms_per_cls(fake, logits, [per_cls], [count])
+        out[f"nms/{index}/boxes"], out[f"nms/{index}/logits"] = boxes, logits
+        out[f"nms/{index}/post"], out[f"nms/{index}/decoder"] = post.clone(), decoder.clone()
+
+    # 3. A tiny relation head in SGDet mode, fed by the legacy selection.
+    roi_cfg = dict(tools.ROI)
+    roi_cfg["bbox_head"] = dict(
+        roi_cfg["bbox_head"], num_classes=48, fc_out_channels=tiny["pooling"]
+    )
+    roi_head = build_head(roi_cfg)
+    tools._randomise(roi_head, gen)
+    width_px, height_px = 256, 192
+    features = [
+        torch.randn(1, 16, height_px // s, width_px // s, generator=gen).half().float()
+        for s in (4, 8, 16, 32, 64)
+    ]
+    count = 20
+    boxes = _clustered_boxes(count, 8, full_w, full_h, gen)
+    det = (
+        boxes,
+        torch.rand(count, generator=gen).half().float(),
+        torch.randint(1, 7, (count,), generator=gen),
+        (torch.randn(count, 49, generator=gen) * 2).half().float(),
+    )
+    gt = (boxes[:5].clone(), torch.randint(1, 49, (5,), generator=gen))
+    proposals, factors = _legacy_select(batch, det, gt, (full_w, full_h), scale)
+    head = head_class(cfg, 16)
+    tools._randomise(head, gen)
+    with torch.no_grad():
+        for sub in head.modules():
+            if isinstance(sub, nn.BatchNorm1d | nn.BatchNorm2d):
+                running_mean, running_var = sub.running_mean, sub.running_var
+                assert running_mean is not None and running_var is not None
+                mean = torch.randn(running_mean.shape, generator=gen) * 0.1
+                var = 0.5 + torch.rand(running_var.shape, generator=gen)
+                running_mean.copy_(mean.half().float())
+                running_var.copy_(var.half().float())
+    head.eval()
+    # Round the weights to float16-representable values before the run, as stored.
+    state = tools._half_state(head)
+    roi_state = tools._half_state(roi_head)
+    record = _run(
+        head,
+        roi_head,
+        features,
+        proposals.bbox,
+        proposals.get_field("labels"),
+        (width_px, height_px),
+        "sgdet",
+        proposal_in=proposals,
+        scale=factors,
+    )
+    out["head/state"] = {k: v for k, v in state.items() if not k.startswith("PPG_HBB.")}
+    out["head/tiny"] = torch.tensor([tiny[k] for k in ("pooling", "hidden", "embed", "mlp", "word")])
+    out["head/roi_head"] = roi_state
+    out["head/features"] = [f.half() for f in features]
+    out["head/image_size"] = torch.tensor([width_px, height_px])
+    out["head/det_boxes"], out["head/det_scores"] = det[0], det[1]
+    out["head/det_labels"], out["head/det_logits"] = det[2], det[3]
+    out["head/factors"] = torch.tensor(factors, dtype=torch.float64)
+    out["head/bbox"] = proposals.bbox.clone()
+    for key, value in record.items():
+        out[f"head/{key}"] = value.to(torch.uint8) if key.startswith("rect_") else value
+    output.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(out, output)
+    typer.echo(
+        f"wrote {output} ({output.stat().st_size / 1e6:.2f} MB): head on {len(proposals)} of "
+        f"{count} detections, {len(record['pairs_final'])} pairs"
+    )
 
 
 @app.command(help="Dump cv2.fillPoly masks of random polygons (small, committed).")
@@ -919,6 +1177,185 @@ def checkpoint(
         f"{len(record['pairs_final'])}"
     )
 
+
+@app.command("sgdet-checkpoint", help="Run the real RPCM SGDet model on a whole STAR test image.")
+def sgdet_checkpoint(
+    relation: Annotated[Path, typer.Argument(exists=True, help="LOBB_RPCM_SGDet.pth")],
+    dataset: Annotated[Path, typer.Argument(exists=True, help="Folder holding STAR-object/.")],
+    cache: Annotated[Path, typer.Argument(exists=True, help="eosgg annotation cache (.h5).")],
+    image: Annotated[str, typer.Option(help="Test image file name.")] = "0701.png",
+    output: Annotated[Path, typer.Option(help="Fixture file to write.")] = (
+        REPO_ROOT / "data" / "processed" / "rpcm_sgdet_parity_v1.pt"
+    ),
+) -> None:
+    """Dump the real-weight SGDet fixture (CPU: several minutes).
+
+    Runs ``RotatedTwoStageDetector_Mul.batch`` (HOD-Net ``simple_test`` on the full image
+    padded to 32, then the legacy detection selection) and the relation head on the
+    1024-pixel input, all with the checkpoint's own weights.
+
+    Args:
+        relation: RPCM SGDet checkpoint (holds HOD-Net and the relation head).
+        dataset: STAR root.
+        cache: Annotation cache.
+        image: Image file name.
+        output: Output file.
+    """
+    from types import SimpleNamespace
+
+    tools = _detector_tools()
+    build_backbone, build_neck, build_head = tools._builders()
+    head_class, cfg = _setup_legacy(_overrides("sgdet", 4096, 3, None), {}, None)
+    detector_cls = tools._legacy_hodnet_class()
+    # The pipelines import mmrotate, which needs the legacy stubs registered above.
+    import mmcv
+    from mmdet.datasets.pipelines import Normalize, Pad
+    from mmrotate.core.bbox.transforms import poly2obb_np
+    from mmrotate.datasets.pipelines.transforms import RResize
+
+    from maskrcnn_benchmark.structures.bounding_box import BoxList
+
+    polygons, labels, file_name = _read_ground_truth(cache, image)
+    obbs, keep = [], []
+    for i, poly in enumerate(polygons):
+        obb = poly2obb_np(np.asarray(poly, dtype=np.float32), "le90")
+        if obb is not None:
+            obbs.append(obb)
+            keep.append(i)
+    gt = np.asarray(obbs, dtype=np.float32)
+    labels = labels[keep]
+    img = mmcv.imread(str(dataset / file_name))
+
+    def pipeline(resize: bool) -> dict[str, Any]:
+        """The legacy SGDet test pipelines: full resolution, or SGDT_test (1024).
+
+        Args:
+            resize: Apply ``RResize`` to 1024 first.
+
+        Returns:
+            The transformed results.
+        """
+        results: dict[str, Any] = {
+            "img": img.copy(),
+            "img_shape": img.shape,
+            "ori_shape": img.shape,
+            "img_fields": ["img"],
+            "gt_bboxes": gt.copy(),
+            "gt_labels": labels.copy(),
+            "bbox_fields": ["gt_bboxes"],
+            "scale": (1024, 1024),
+            "flip": False,
+            "flip_direction": None,
+        }
+        steps = [Normalize(mean=tools.MEAN, std=tools.STD, to_rgb=True), Pad(size_divisor=32)]
+        for transform in ([RResize()] if resize else []) + steps:
+            results = transform(results)
+        return results
+
+    full, small = pipeline(False), pipeline(True)
+    full_tensor = torch.from_numpy(full["img"].copy()).permute(2, 0, 1)[None].float()
+    small_tensor = torch.from_numpy(small["img"].copy()).permute(2, 0, 1)[None].float()
+    small_h, small_w = small_tensor.shape[-2:]
+
+    cfg_path = LEGACY / "configs" / "RSOBB" / "STAR_obb_sgdet.py"
+    namespace: dict[str, Any] = {}
+    exec(compile(cfg_path.read_text(), str(cfg_path), "exec"), namespace)
+    model_cfg = namespace["model"]
+    state = torch.load(relation, map_location="cpu")["state_dict"]
+
+    def load(module: nn.Module, prefix: str) -> nn.Module:
+        """Load the checkpoint entries under a prefix into a module.
+
+        Args:
+            module: Module to fill.
+            prefix: Component prefix, e.g. ``"backbone_d2."``.
+
+        Returns:
+            The module in eval mode.
+        """
+        sub = {k[len(prefix) :]: v for k, v in state.items() if k.startswith(prefix)}
+        module.load_state_dict(sub)
+        module.eval()  # not chained: mmdet's Swin ``train()`` returns None
+        return module
+
+    branches = []
+    for suffix in ("", "_d2"):
+        backbone = load(
+            build_backbone(dict(model_cfg["backbone"], init_cfg=None)), f"backbone{suffix}."
+        )
+        neck = load(build_neck(model_cfg["neck"]), f"neck{suffix}.")
+        rpn = load(
+            build_head(dict(model_cfg["rpn_head"], test_cfg=model_cfg["test_cfg"]["rpn"])),
+            f"rpn_head{suffix}.",
+        )
+        roi = load(
+            build_head(dict(model_cfg["roi_head"], test_cfg=model_cfg["test_cfg"]["rcnn"])),
+            f"roi_head{suffix}.",
+        )
+        branches.append((backbone, neck, rpn, roi))
+    detector = detector_cls.__new__(detector_cls)
+    nn.Module.__init__(detector)
+    detector.all_extract_feat = [nn.Sequential(b, n) for b, n, _, _ in branches]
+    detector.all_RPN = [rpn for _, _, rpn, _ in branches]
+    detector.all_ROI = [roi for _, _, _, roi in branches]
+    detector.training = False
+    relation_cfg = SimpleNamespace(PREDICTOR="RPCM")
+    detector.ori_cfg = SimpleNamespace(MODEL=SimpleNamespace(ROI_RELATION_HEAD=relation_cfg))
+
+    height, width = img.shape[:2]
+    target = BoxList(torch.from_numpy(gt), (width, height), "xywha")
+    target.add_field("labels", torch.from_numpy(labels))
+    target.add_field(
+        "target1", BoxList(torch.from_numpy(small["gt_bboxes"]), (small_w, small_h), "xywha")
+    )
+    target.add_field("data", {"img_metas": [SimpleNamespace(data={})]})
+    pad_shape = small["pad_shape"]
+    target.add_field("data1", {"img_metas": [SimpleNamespace(data={"pad_shape": pad_shape})]})
+    target.add_field("relation", torch.zeros(0))
+    with torch.no_grad():
+        proposals, factors = detector.batch(full_tensor, [target])
+        features = detector.all_extract_feat[0](small_tensor)
+
+    head = head_class(cfg, 256)
+    prefix = "roi_heads.relation."
+    sub = {k[len(prefix) :]: v for k, v in state.items() if k.startswith(prefix)}
+    head.load_state_dict(sub, strict=False)
+    head.eval()
+    del state
+    record = _run(
+        head,
+        detector.all_ROI[0],
+        list(features),
+        proposals.bbox,
+        proposals.get_field("labels"),
+        (small_w, small_h),
+        "sgdet",
+        proposal_in=proposals,
+        scale=factors,
+    )
+    out: dict[str, Any] = {
+        "meta/fixture_version": FIXTURE_VERSION,
+        "meta/image": file_name,
+        "meta/full_shape": torch.tensor(full["pad_shape"][:2]),
+        "input": small_tensor,
+        "det_boxes": proposals.get_field("boxes_per_cls")[:, 0].clone(),
+        "det_logits": proposals.get_field("predict_logits").clone(),
+        "bbox": proposals.bbox.clone(),
+        "factors": torch.tensor(factors, dtype=torch.float64),
+    }
+    big = {"union_features", "rel_feats_in", "rel_feats_gcn"}
+    for key, value in record.items():
+        if key in big:
+            tools._store(out, key, value, limit=0, samples=8192)
+            out[f"{key}/rows"] = value[:64].clone()
+        else:
+            out[key] = value.to(torch.uint8) if key.startswith("rect_") else value
+    output.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(out, output)
+    typer.echo(
+        f"wrote {output} ({output.stat().st_size / 1e6:.2f} MB): {len(proposals)} detections, "
+        f"{len(record['pairs_final'])} pairs"
+    )
 
 if __name__ == "__main__":
     app()

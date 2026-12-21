@@ -92,6 +92,18 @@ def test_refinement_needs_an_exact_half_scale() -> None:
     assert len(full.tiles) == 4
 
 
+def test_size_divisor_pads_with_zeros_and_enables_refinement() -> None:
+    full = FakeBranch(label=1)
+    # Width 201 padded to 208: the first level is 104 wide, an exact half, so it refines.
+    _hodnet(full, FakeBranch(label=3)).detect(torch.zeros(3, 150, 201), size_divisor=16)
+    assert len(full.tiles) == 4 + 4 * 4
+    small = FakeBranch(label=2)
+    _hodnet(small, FakeBranch(label=3)).detect(torch.full((3, 40, 50), 7.0), size_divisor=16)
+    tile = small.tiles[0]
+    assert torch.equal(tile[:, 40:48, :64], torch.zeros(3, 8, 64))  # zero pad up to 48 x 64
+    assert torch.equal(tile[:, :48, 50:64], torch.zeros(3, 48, 14))
+
+
 def test_merge_detections_is_per_class() -> None:
     box = torch.tensor([[10.0, 10.0, 8.0, 4.0, 0.0]])
     parts = [

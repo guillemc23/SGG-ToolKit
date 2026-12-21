@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T14:56+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - meta
   - hot-cache
@@ -15,12 +15,12 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-20 14:56 +0100: [[Phase 4 Relation]] is implemented on `feat/phase-4-relation`
-(OBB PredCls and SGCls). The published RPCM checkpoints load into [[eosgg.models.sgg]] and
-reproduce the legacy predictions on a whole STAR test image (labels 100 %, probabilities within
-7.2e-6), thanks to bit-exact ports of OpenCV's resize and polygon fill
-([[ADR-0009 Relation head port and legacy-exact preprocessing]]). 280 tests pass, plus 4
-local-only real-weight tests. Phase 3 was merged in PR #4.
+2026-12-20 16:04 +0100: [[Phase 4b SGDet]] is implemented on `feat/phase-4b-sgdet-hbb` (stacked on
+the Phase 4 PR #5). The published `LOBB_RPCM_SGDet.pth` runs end to end in
+[[eosgg.models.sgg]]: whole HOD-Net, legacy detection selection and class NMS, RPCM over every
+pair. On test image 0701 it matches the legacy run (same detections and pairs; differences only
+around duplicated detections, which tie in legacy too,
+[[ADR-0010 SGDet port and legacy tie behaviour]]). 300 tests pass, plus 6 local-only ones.
 
 ## Key Recent Facts
 
@@ -35,6 +35,10 @@ local-only real-weight tests. Phase 3 was merged in PR #4.
 
 ## Recent Changes
 
+- 2026-12-20 16:04 +0100: Phase 4b done for OBB SGDet. No pair pruning in SGDet (as the legacy
+  script runs); dense images are slow (0717: 525 detections, 275,100 pairs, about 200 s, 44 GB
+  peak). Converted checkpoints are smaller because optimizer state and unused modules are
+  dropped. Next: HBB checkpoints (Phase 4c), SGDet memory chunking, evaluation (Phase 5).
 - 2026-12-20 14:56 +0100: Phase 4 done for OBB PredCls / SGCls: [[eosgg.ops.raster]],
   [[eosgg.ops.resize]], [[eosgg.models.relation]], [[eosgg.models.sgg]], `eosgg sgg
   convert/predict`. The legacy SGCls pair filters read ground-truth labels (kept as the CLI
@@ -65,12 +69,11 @@ local-only real-weight tests. Phase 3 was merged in PR #4.
 
 ## Active Threads
 
-- Next: the user reviews the Phase 3 PR (→ `gui-dev`). Then Phase 4: [[PPG Network]] pair
-  pruning and [[RPCM]] on top of HOD-Net detections, with a whole-image relation path (only
-  83.3% of val relations fit in one tile). Detector training (assigners, losses, rotation
-  augmentation) comes with the engine.
-- Converted weights: `checkpoints/hodnet_obb_swin_l.pt` (git-ignored, from
-  `/mnt/d/star/weights/OBB_swin_L_OBD.pth`).
+- Next: the user reviews PR #5 (Phase 4) and the Phase 4b PR. Then HBB checkpoints
+  (Phase 4c: horizontal HOD-Net, `PPG_HBB`, HBB geometry) or evaluation (Phase 5). SGDet on
+  dense images needs pair chunking in RPCM (`perf:`).
+- Converted weights (git-ignored): `checkpoints/hodnet_obb_swin_l.pt`, `rpcm_{predcls,sgcls,sgdet}.pt`, from
+  `/mnt/d/star/weights/`.
 - Dataset: `/mnt/d/star`; cache via `eosgg data prepare-annotations`.
 - [[STAR Source Discrepancies]]: the project page's RPCM margins, the toolkit method
   count, and HOD-Net HBB 53.7 vs 53.2.

@@ -1,4 +1,4 @@
-"""``eosgg sgg``: convert RPCM checkpoints and generate scene graphs with given boxes."""
+"""``eosgg sgg``: convert RPCM checkpoints and generate scene graphs (PredCls, SGCls, SGDet)."""
 
 from pathlib import Path
 from typing import Annotated, Literal
@@ -18,17 +18,18 @@ from eosgg.ops.obb import poly2obb_min_area
 app = typer.Typer(
     no_args_is_help=True,
     rich_markup_mode=None,
-    help="Scene graph generation with given boxes (PredCls, SGCls).",
+    help="Scene graph generation with given boxes (PredCls, SGCls) or detected ones (SGDet).",
 )
 
-TaskOption = Literal["predcls", "sgcls"]
+TaskOption = Literal["predcls", "sgcls", "sgdet"]
 
 
 @app.command(
     help=(
-        "Convert a published RPCM checkpoint (LOBB_RPCM_PredCls.pth or LOBB_RPCM_SGCls.pth) "
-        "into an eosgg scene graph checkpoint. The semantic filter's allowed class pairs are "
-        "read from the annotation cache's training split."
+        "Convert a published RPCM checkpoint (LOBB_RPCM_PredCls.pth, LOBB_RPCM_SGCls.pth or "
+        "LOBB_RPCM_SGDet.pth) into an eosgg scene graph checkpoint. The semantic filter's "
+        "allowed class pairs are read from the annotation cache's training split; SGDet "
+        "checkpoints keep both HOD-Net branches."
     )
 )
 def convert(
@@ -48,7 +49,7 @@ def convert(
         checkpoint: mmrotate RPCM checkpoint.
         output: Output file.
         annotations: Annotation cache (vocabulary and allowed class pairs).
-        task: ``predcls`` or ``sgcls``.
+        task: ``predcls``, ``sgcls`` or ``sgdet``.
 
     Raises:
         typer.Exit: If the checkpoint classes differ from the vocabulary.
@@ -70,8 +71,9 @@ def convert(
 
 @app.command(
     help=(
-        "Generate the scene graphs of annotated images: their ground-truth boxes (and, for "
-        "PredCls, classes) come from the annotation cache. Writes one .pt file per image."
+        "Generate the scene graphs of annotated images. PredCls and SGCls take the ground-truth "
+        "boxes (and, for PredCls, classes) from the annotation cache; SGDet detects the "
+        "objects with HOD-Net. Writes one .pt file per image."
     )
 )
 def predict(
@@ -96,14 +98,14 @@ def predict(
         bool,
         typer.Option(
             help="SGCls: prune pairs with the ground-truth classes, as the legacy evaluation "
-            "did, instead of the predicted ones. No effect in PredCls."
+            "did, instead of the predicted ones. No effect in PredCls and SGDet."
         ),
     ] = True,
     min_side: Annotated[
         float,
         typer.Option(
-            help="Drop objects whose box has a side shorter than this (the legacy loader "
-            "dropped sides under 2 pixels); 0 keeps every object."
+            help="PredCls, SGCls: drop objects whose box has a side shorter than this (the "
+            "legacy loader dropped sides under 2 pixels); 0 keeps every object."
         ),
     ] = 0.0,
     top: Annotated[int, typer.Option(help="Print this many best triplets per image.")] = 5,
@@ -115,8 +117,10 @@ def predict(
 
     Each file holds the :class:`~eosgg.models.relation.head.SceneGraph` fields (``boxes``,
     ``labels``, ``scores``, ``object_logits``, ``pairs``, ``predicates``,
-    ``predicate_scores``, ``triple_scores``), ``objects`` (indices of the kept objects in the
-    image's annotations), and the ``classes`` and ``predicate_names``.
+    ``predicate_scores``, ``triple_scores``), ``objects`` (PredCls, SGCls: indices of the kept
+    objects in the image's annotations; SGDet: ``-1`` for every detection), and the
+    ``classes`` and ``predicate_names``. Class ``0`` marks an SGDet object the class NMS left
+    without a class (as in the legacy code).
 
     Args:
         checkpoint: eosgg scene graph checkpoint.
@@ -160,14 +164,16 @@ def predict(
                 },
                 target,
             )
-            typer.echo(f"{name}: {len(objects)} objects, {len(graph.pairs)} pairs -> {target}")
+            kind = "detections" if model.task == "sgdet" else "objects"
+            typer.echo(f"{name}: {len(objects)} {kind}, {len(graph.pairs)} pairs -> {target}")
+            names = ["background", *classes]
             for (s, o), p, score in zip(
                 graph.pairs[:top].tolist(),
                 graph.predicates[:top].tolist(),
                 graph.triple_scores[:top].tolist(),
                 strict=True,
             ):
-                subject, obj = classes[graph.labels[s] - 1], classes[graph.labels[o] - 1]
+                subject, obj = names[graph.labels[s]], names[graph.labels[o]]
                 typer.echo(f"  {score:.3f}  {subject}#{s} {predicate_names[p - 1]} {obj}#{o}")
     finally:
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = previous
@@ -190,10 +196,14 @@ def _predict_one(
         min_side: Smallest box side kept.
 
     Returns:
-        ``(scene graph, (N,) int64 indices of the kept objects)``.
+        ``(scene graph, (N,) int64 indices of the kept objects)``; in SGDet the indices are
+        ``-1`` (detections are not annotations).
     """
     with Image.open(dataset_root / record.file_name) as im:
         pixels = torch.from_numpy(np.asarray(im.convert("RGB")).copy()).permute(2, 0, 1)
+    if model.task == "sgdet":
+        detected: SceneGraph = model(pixels)
+        return detected, torch.full((len(detected.boxes),), -1, dtype=torch.int64)
     boxes = poly2obb_min_area(torch.from_numpy(record.polygons)).float()
     labels = torch.from_numpy(record.labels)
     objects = (boxes[:, 3] >= min_side).nonzero().flatten()

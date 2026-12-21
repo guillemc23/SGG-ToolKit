@@ -3,7 +3,7 @@ type: module
 title: "eosgg.models.relation"
 status: developing
 created: 2026-12-20T14:54+01:00
-updated: 2026-12-20T14:54+01:00
+updated: 2026-12-20T16:04+01:00
 tags:
   - engineering
   - module
@@ -89,8 +89,35 @@ padded input's `(width, height)`; pairs are `(P, 2)` int64 `(subject, object)` i
   `predicate_scores`, `triple_scores` (subject × object × predicate probability, decreasing;
   ties keep pair order).
 
+## `objects` (Phase 4b, 2026-12-20 15:18 +0100, `1ff6944`)
+
+SGDet object handling between [[HOD-Net]] and the relation head, ported from
+`RotatedTwoStageDetector_Mul.batch` and `utils_relation.obj_prediction_nms` /
+`RPCM.nms_per_cls`. Tests: `tests/models/test_relation_objects.py`,
+`tests/models/test_sgdet_parity.py` (fixture `tests/fixtures/sgdet_parity_v1.pt`, `363ebea`).
+
+| Name | Role |
+| --- | --- |
+| `SGDET_SCORE_THRESHOLDS` | `(0.3, 0.2, 0.1, 0.001, 0.00001)` |
+| `select_detections(detections, thresholds)` | per-class `score >= t` for the first `t` that keeps at least two classes; class-major order, score-descending inside a class; drops rows with an exact zero in the first of `cx, cy, w, h` that has one |
+| `greedy_class_nms(logits, boxes, threshold, background, overwrite)` | greedy (box, class) assignment on the softmax: repeatedly take the global maximum, suppress that class in later boxes overlapping it by `>= threshold` (rotated IoU, upper-triangular). `background=-1, overwrite=True` is the decoder's `nms_per_cls`; `background=0, overwrite=False` is the post-processor's `obj_prediction_nms` |
+| `class_scores(logits, labels)` | probability of each given class (background excluded) |
+
+## SGDet (Phase 4b, 2026-12-20 15:18 +0100, `0566313`)
+
+- `Task` is `"predcls" | "sgcls" | "sgdet"`. `RelationHeadConfig.for_task("sgdet")` sets 3 graph
+  steps, `semantic_filter=False` and `max_pairs=None` (no PPG: every ordered pair, as the
+  legacy SGDet script runs); `object_nms=0.5`.
+- `RelationHead.forward(..., logits=, nms_boxes=)`: SGDet needs the detector's class logits
+  (the RPCM object input) and the detection boxes in image pixels (the NMS overlaps).
+  `RPCMPredictor(..., nms_boxes=)` takes the decoder's class words from `greedy_class_nms`.
+  The reported classes come from the post-processing NMS on the refined logits.
+- Duplicated detections (one proposal reported for two classes) tie to about 1e-6, so their
+  classes depend on rounding, in legacy as here ([[ADR-0010 SGDet port and legacy tie behaviour]]).
+
 ## Parity
 
 See [[Phase 4 Relation]]: layout masks, pairs, semantic filter and PPG are exact against the
 legacy code on real data; with the published weights on image 0701 the labels agree 100 % and
-probabilities within 7.2e-6.
+probabilities within 7.2e-6. SGDet: see [[Phase 4b SGDet]] (detections identical on CPU,
+relation outputs within 2.1e-5 outside duplicated detections).
