@@ -3,7 +3,7 @@ type: meta
 title: "Module Notes"
 status: developing
 created: 2026-12-20T01:46+01:00
-updated: 2026-12-20T14:56+01:00
+updated: 2026-12-21T21:23+01:00
 tags:
   - engineering
   - modules
@@ -39,3 +39,5 @@ the legacy source it was ported from, and its parity-test status. See [[Project 
 | [[eosgg.models.relation]] | 4 | 2026-12-20 14:36 +0100 |
 | [[eosgg.ops.resize]] | 4 | 2026-12-20 14:42 +0100 |
 | [[eosgg.models.sgg]] | 4 | 2026-12-20 14:44 +0100 |
+| [[eosgg.evaluation]] | 5 | 2026-12-21 01:50 +0100 |
+| [[eosgg.ops.polygon]] | 5 | 2026-12-21 12:05 +0100 |

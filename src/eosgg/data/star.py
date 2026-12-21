@@ -34,6 +34,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import torch
@@ -45,7 +46,15 @@ from eosgg.data.star_annotations import Split, StarImage, Vocabulary, read_cache
 from eosgg.data.tiling import sliding_windows, tile_scene_graph
 from eosgg.ops.obb import obb2hbb, obb2poly, poly2obb_min_area
 
-__all__ = ["STAR", "STARTiles", "boxes_sample", "export_tiles", "load_rgb", "tile_file_name"]
+__all__ = [
+    "STAR",
+    "STARTiles",
+    "boxes_sample",
+    "export_tiles",
+    "ground_truth_boxes",
+    "load_rgb",
+    "tile_file_name",
+]
 
 Transform = Callable[[Sample], Sample]
 
@@ -108,6 +117,29 @@ def boxes_sample(
         "label": labels.long(),
         "relation": relations.long().reshape(-1, 3),
     }
+
+
+def ground_truth_boxes(image: StarImage, box_type: Literal["obb", "hbb"]) -> torch.Tensor:
+    """Ground-truth boxes of a whole image, as oriented or horizontal boxes.
+
+    The oriented boxes are the polygons' minimum-area rectangles (ADR-0007, the
+    :class:`STAR` ``bbox_xywha``). The horizontal boxes enclose the polygons, as the legacy
+    horizontal-box models' annotations did; they can be smaller than the ``bbox_xyxy`` of a
+    :class:`STAR` sample, which encloses the oriented box.
+
+    Args:
+        image: The image's annotations.
+        box_type: ``"obb"`` or ``"hbb"``.
+
+    Returns:
+        ``(N, 5)`` le90 ``(cx, cy, w, h, angle)`` or ``(N, 4)`` ``(x1, y1, x2, y2)`` boxes,
+        float32, image pixels.
+    """
+    polygons = torch.from_numpy(image.polygons)
+    if box_type == "obb":
+        return poly2obb_min_area(polygons).float()
+    points = polygons.reshape(-1, 4, 2)
+    return torch.cat((points.amin(dim=1), points.amax(dim=1)), dim=1).float()
 
 
 def tile_file_name(image_id: int, window: tuple[int, int, int, int]) -> str:

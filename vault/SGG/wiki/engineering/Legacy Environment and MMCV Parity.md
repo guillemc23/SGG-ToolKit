@@ -3,13 +3,15 @@ type: engineering
 title: "Legacy Environment and MMCV Parity"
 status: evergreen
 created: 2026-12-20T02:45+01:00
-updated: 2026-12-20T18:59+01:00
+updated: 2026-12-21T02:23+01:00
 tags:
   - engineering
   - testing
   - parity
   - phase-1
 related:
+  - "[[Phase 5 Evaluation]]"
+  - "[[eosgg.evaluation]]"
   - "[[Phase 4c HBB]]"
   - "[[eosgg.ops.resize]]"
   - "[[eosgg.ops.raster]]"
@@ -201,6 +203,26 @@ as `mmdet`, so the HBB dump scripts put it (and `legacy/mmrote_RS`) first on the
 Lessons from writing them (not toolkit bugs): the real-weight relation head needs 4096-d
 object features; `maskrcnn_benchmark` is importable only after the legacy setup; classes
 without detections come back as 1-d empty arrays. Results are in [[Phase 4c HBB]].
+
+## Evaluation fixtures (Phase 5, 2026-12-21 01:45–01:58 +0100)
+
+| Script, command | Output | Contents |
+| --- | --- | --- |
+| `dump_sgg_eval_fixtures.py metrics` | `tests/fixtures/sgg_eval_parity_v1.pt` (0.76 MB, committed) | the legacy `evaluate_relation_of_one_image` with `SGRecall` and `SGMeanRecall` on synthetic PredCls, SGCls and SGDet graphs (OBB and HBB, 7 images each, K = 5, 20, 100, 1000); only each pair's best predicate is stored |
+| `dump_map_fixtures.py detection` | `tests/fixtures/map_parity_v1.pt` (72 KB, committed) | mmrotate's `eval_rbbox_map` (OBB) and mmdet's `eval_map` (HBB, with and without legacy coordinates) in 11-point and area AP, on 8 synthetic images and 6 classes |
+
+Both run with the plain legacy interpreter (no `PYTHONPATH`): they register bare
+`maskrcnn_benchmark`, `mmdet` and `mmrotate` packages and load only the metric files (the
+package `__init__`s import the toolkit's detectors). `dump_map_fixtures.py` replaces the
+process pools with a serial `starmap` and restores `np.bool` (removed in numpy 1.24) as
+`bool`.
+
+**Finding (2026-12-21 01:55 +0100):** MMCV 1.6's `box_iou_rotated` is wrong for boxes of
+exactly the same width, height and angle whose long edges are collinear: 0.31 for a true
+0.90, 0.18 for 0.43. On 2,000 random same-shape shifted pairs, 51 were off by more than 1e-3
+(45 crossing 0.5); with sizes varied by 3 % or angles by 0.02 rad, none. Real detections and
+ground truth never share an exact shape, so the published results are unaffected; the mAP
+fixture varies the size of its shifted boxes by 1 %. Results are in [[eosgg.evaluation]].
 
 ## How to regenerate
 

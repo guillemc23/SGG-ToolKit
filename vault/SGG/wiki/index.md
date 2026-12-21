@@ -3,7 +3,7 @@ type: meta
 title: Wiki Index
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T18:59+01:00
+updated: 2026-12-21T02:23+01:00
 tags:
   - meta
   - index
@@ -48,6 +48,7 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/modules/eosgg.data.star_annotations|eosgg.data.star_annotations]], [[wiki/engineering/modules/eosgg.data.tiling|eosgg.data.tiling]], [[wiki/engineering/modules/eosgg.data.star|eosgg.data.star]], [[wiki/engineering/modules/eosgg.data.transforms|eosgg.data.transforms]], [[wiki/engineering/modules/eosgg.data.collate|eosgg.data.collate]], [[wiki/engineering/modules/eosgg.cli|eosgg.cli]]
   - [[wiki/engineering/modules/eosgg.models.backbones|eosgg.models.backbones]], [[wiki/engineering/modules/eosgg.models.necks|eosgg.models.necks]], [[wiki/engineering/modules/eosgg.models.detectors|eosgg.models.detectors]], [[wiki/engineering/modules/eosgg.models.convert|eosgg.models.convert]]
   - [[wiki/engineering/modules/eosgg.ops.raster|eosgg.ops.raster]], [[wiki/engineering/modules/eosgg.ops.resize|eosgg.ops.resize]], [[wiki/engineering/modules/eosgg.models.relation|eosgg.models.relation]], [[wiki/engineering/modules/eosgg.models.sgg|eosgg.models.sgg]]
+  - [[wiki/engineering/modules/eosgg.evaluation|eosgg.evaluation]], [[wiki/engineering/modules/eosgg.ops.polygon|eosgg.ops.polygon]]
 - Decisions
   - [[wiki/engineering/decisions/ADR-0001 Fresh src package with legacy reference|ADR-0001]]: fresh `src/eosgg` package, with upstream in `legacy/`
   - [[wiki/engineering/decisions/ADR-0002 Plain PyTorch without OpenMMLab|ADR-0002]]: no MMCV/MMRotate/apex; pure-PyTorch ops and detector
@@ -60,6 +61,7 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/decisions/ADR-0009 Relation head port and legacy-exact preprocessing|ADR-0009]]: RPCM + PPG port, bit-exact OpenCV resize and fillPoly, explicit SGCls ground-truth filter
   - [[wiki/engineering/decisions/ADR-0010 SGDet port and legacy tie behaviour|ADR-0010]]: SGDet without pair pruning, exact detection selection and class NMS, duplicate-detection ties, converted file sizes, the OpenCV choice
   - [[wiki/engineering/decisions/ADR-0011 Horizontal-box port and legacy quirks|ADR-0011]]: lib_mmdet as the HBB reference, box type switched by tensor width, legacy `+1` and NMS quirks kept, ground-truth-matched HBB SGDet labels opt-in in Python and default in the CLI, polygon-envelope ground truth
+  - [[wiki/engineering/decisions/ADR-0012 Evaluation scope and legacy metric definitions|ADR-0012]]: Phase 5 is evaluation only (training is Phase 6), legacy metric definitions and quirks kept, continuous IoU by default, VOC 2007 detection mAP
 - Changelogs
   - [[wiki/engineering/changes/Phase 0 Rules and restructure|Phase 0]]: rules, tooling, restructure (2026-12-20)
   - [[wiki/engineering/changes/Phase 1 Structures and ops|Phase 1]]: box structures and pure-PyTorch ops (implemented 2026-12-20 02:11, MMCV parity 02:45, branch `feat/phase-1-structures-ops`)
@@ -67,7 +69,8 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/changes/Phase 3 Detector|Phase 3]]: HOD-Net inference in plain PyTorch, checkpoint converter, legacy parity (started 2026-12-20 03:20, implemented 04:19, CLI-checked 13:54, merged in PR #4)
   - [[wiki/engineering/changes/Phase 4 Relation|Phase 4]]: PPG pair pruning and RPCM for OBB PredCls / SGCls, legacy parity with the published weights (started 2026-12-20 14:02, implemented 14:50, PR #5)
   - [[wiki/engineering/changes/Phase 4b SGDet|Phase 4b]]: OBB SGDet with the whole HOD-Net, legacy parity with the published SGDet weights (started 2026-12-20 15:03, implemented 16:02, PR #6)
-  - [[wiki/engineering/changes/Phase 4c HBB|Phase 4c]]: horizontal-box HOD-Net and RPCM (PredCls, SGCls, SGDet), legacy parity with the published HBB weights (started 2026-12-20 17:34, implemented 18:59, branch `feat/phase-4c-hbb`)
+  - [[wiki/engineering/changes/Phase 4c HBB|Phase 4c]]: horizontal-box HOD-Net and RPCM (PredCls, SGCls, SGDet), legacy parity with the published HBB weights (started 2026-12-20 17:34, implemented 18:59, PR #7)
+  - [[wiki/engineering/changes/Phase 5 Evaluation|Phase 5]]: STAR metrics (MR@K, mMR@K, HMR@K, detection mAP) matching the legacy code, test-split results vs the paper: scene graphs within 0.23 points, HOD-Net 51.80 vs 55.9 mAP (started 2026-12-21 01:41, implemented 02:23, results 11:31, branch `feat/phase-5-evaluation`)
 
 ## Questions
 

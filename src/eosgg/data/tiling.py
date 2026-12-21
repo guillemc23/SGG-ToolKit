@@ -18,9 +18,10 @@ from dataclasses import dataclass
 import torch
 
 from eosgg.ops.obb import hbb2obb
+from eosgg.ops.polygon import polygon_window_iof
 from eosgg.ops.rotated import box_iou_rotated
 
-__all__ = ["Tile", "sliding_windows", "tile_scene_graph", "window_starts"]
+__all__ = ["Tile", "sliding_windows", "tile_scene_graph", "window_objects", "window_starts"]
 
 
 @dataclass
@@ -148,3 +149,26 @@ def tile_scene_graph(
             )
         )
     return tiles
+
+
+def window_objects(
+    polygons: torch.Tensor, windows: torch.Tensor, iof_thr: float = 0.7
+) -> list[torch.Tensor]:
+    """Objects of each window, as mmrotate's DOTA split tool assigns them to patches.
+
+    A port of ``get_window_obj`` (``tools/data/dota/split/img_split.py``): an object belongs
+    to every window holding at least ``iof_thr`` of its polygon's area. The patch annotation
+    keeps the whole object, truncated or not, and ``DOTADataset`` (``difficulty=100``) does
+    not ignore the truncated ones.
+
+    Args:
+        polygons: ``(N, 8)`` convex quadrilaterals ``(x1, y1, ..., x4, y4)`` in image pixels.
+        windows: ``(K, 4)`` windows ``(x1, y1, x2, y2)`` from :func:`sliding_windows`.
+        iof_thr: Minimum fraction of a polygon's area inside the window (mmrotate's split
+            configs use 0.7).
+
+    Returns:
+        Per window, the ``(n,)`` int64 indices of its objects, increasing.
+    """
+    iof = polygon_window_iof(polygons, windows)  # (N, K)
+    return [torch.nonzero(iof[:, k] >= iof_thr).flatten() for k in range(len(windows))]

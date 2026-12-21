@@ -3,7 +3,7 @@ type: module
 title: "eosgg.models.detectors"
 status: stable
 created: 2026-12-20T13:55+01:00
-updated: 2026-12-20T18:59+01:00
+updated: 2026-12-21T21:23+01:00
 tags:
   - engineering
   - module
@@ -11,6 +11,7 @@ tags:
   - detector
   - obb
 related:
+  - "[[Phase 5 Evaluation]]"
   - "[[ADR-0011 Horizontal-box port and legacy quirks]]"
   - "[[Phase 4c HBB]]"
   - "[[Phase 4b SGDet]]"
@@ -55,7 +56,7 @@ STAR toolkit. Training is not ported yet ([[Phase 3 Detector]], open points).
 | `rpn` | `RPNTestConfig(nms_pre=2000, max_per_img=2000, iou_threshold=0.8, min_box_size=0)`, `OrientedRPNHead`: `forward`, `anchors`, `predict`, `proposals` |
 | `roi_head` | `RoITestConfig(score_thr=0.05, iou_threshold=0.1, max_per_img=2000)`, `Detections` (boxes, scores, labels, class_logits, proposal_index; `index`, `cat`), `RotatedRoIExtractor`, `RotatedBBoxHead`, `multiclass_nms_rotated`, `OrientedRoIHead.predict` |
 | `oriented_rcnn` | `OrientedRCNNConfig` (HOD-Net defaults), `OrientedRCNN`: `preprocess`, `features`, `predict`, `detect(images) -> list[Detections]`; `hodnet_branch(num_classes=48)` |
-| `hodnet` | `HODNetConfig`, `HODNet(full, coarse, config)`: `detect(image) -> Detections`; `merge_detections` |
+| `hodnet` | `HODNetConfig`, `HODNet(full, coarse, config)`: `detect(image) -> Detections`, `detect_patches(image, size, gap, padding) -> (windows, list[Detections])` (Phase 5); `merge_detections`, `SPLIT_PADDING` |
 
 ## Oriented R-CNN (one branch)
 
@@ -156,3 +157,19 @@ and the refinement trigger is read only from the last tile of each batch.
 random RPN and RoI heads match lib_mmdet; on test image 0701 the converted
 `HBB_swin_L_OBD.pth` gives the same 169 detections as the legacy run, IoU ≥ 0.99998, scores
 within 5.8e-6, boxes within 7.3e-4 px, per-class boxes within 9.8e-4 px, logits within 2.5e-4.
+
+## Addition: split-patch detection (Phase 5, 2026-12-21 12:06 +0100, `3b099d5`)
+
+`HODNet.detect_patches(image, size=1024, gap=200, padding=SPLIT_PADDING)` skips the pyramid.
+It cuts the image into the full-resolution windows of mmrotate's single-scale DOTA split
+(`sliding_windows`, [[eosgg.data.tiling]]), runs each one through the **full** branch alone
+(the small-image path of `detect`), and returns the `(K, 4)` int64 windows plus one
+`Detections` per window, shifted to image pixels and **not merged**. This is how mmrotate
+scores a detector on a split dataset, as used for the patch-level mAP in
+[[Phase 5 Evaluation]].
+
+Windows past the image are padded with `SPLIT_PADDING`, the RGB value `(124, 116, 104)` (BGR
+`(104, 116, 124)`) that the split tool pads patches with, normalised like the image. The
+whole-image pyramid uses the legacy tile padding instead. Tiles run in batches of
+`tile_batch_size`. Tests: `test_detect_patches_runs_every_full_resolution_window_without_merging`,
+`test_detect_patches_pads_with_the_split_tool_value` (`tests/models/test_hodnet.py`).

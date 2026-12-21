@@ -4,7 +4,7 @@ import math
 import pytest
 import torch
 
-from eosgg.data.tiling import sliding_windows, tile_scene_graph, window_starts
+from eosgg.data.tiling import sliding_windows, tile_scene_graph, window_objects, window_starts
 
 
 def _legacy_windows(width: int, height: int, size: int, gap: int, thr: float) -> torch.Tensor:
@@ -90,3 +90,22 @@ def test_tile_scene_graph_empty() -> None:
     )
     assert tiles[0].object_index.numel() == 0
     assert tiles[0].relations.shape == (0, 3)
+
+
+def test_window_objects_use_the_polygon_area_inside_the_window() -> None:
+    polygons = torch.tensor(
+        [
+            [10, 10, 20, 10, 20, 20, 10, 20],  # whole in the first window only
+            [90, 10, 110, 10, 110, 20, 90, 20],  # half in the first, whole in the second
+            [180, 30, 200, 30, 200, 40, 180, 40],  # half in the second, past the image
+            [72, 50, 92, 50, 92, 60, 72, 60],  # whole in the first, 10% in the second
+        ],
+        dtype=torch.float64,
+    )
+    windows = torch.tensor([[0, 0, 100, 100], [90, 0, 190, 100]])
+    assert [t.tolist() for t in window_objects(polygons, windows)] == [[0, 3], [1]]
+    assert [t.tolist() for t in window_objects(polygons, windows, iof_thr=0.5)] == [
+        [0, 1, 3],
+        [1, 2],
+    ]
+    assert [len(t) for t in window_objects(torch.zeros(0, 8), windows)] == [0, 0]

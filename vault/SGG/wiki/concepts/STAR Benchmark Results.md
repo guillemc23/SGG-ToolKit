@@ -3,7 +3,7 @@ address: c-000006
 type: concept
 title: "STAR Benchmark Results"
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-21T11:31+01:00
 status: developing
 tags:
   - concept
@@ -67,3 +67,19 @@ and SGDet gains explicitly, and they match.
   (16.20 vs 19.24).
 - The six SGG baselines are IMP (CVPR'17), Motif (CVPR'18), GPS-Net (CVPR'20),
   SHA (CVPR'22), HETSGG (AAAI'23) and PE-Net (CVPR'23).
+
+## Reproduced in eosgg
+
+[[Phase 5 Evaluation]] scores the published weights with [[eosgg.evaluation]] on the test
+split (2026-12-21 11:31 +0100). Scene graphs match the paper within 0.23 points: HMR@1500
+is 50.11 (paper 50.23) for OBB PredCls, 37.81 (37.89) for OBB SGCls and 48.25 (48.33) for
+HBB PredCls. The OBB HOD-Net reaches 51.80 mAP against 55.9 on the same ground truth; part of
+the gap is the legacy half-resolution inference (cars, airplanes and boarding bridges fall
+short), and the rest is still open.
+
+Update (2026-12-21 21:48 +0100): scoring 1024 px split patches gives only 43.76 mAP, so the
+paper did not use patch-level scoring. Merging full-resolution detections with the pyramid
+and scoring whole images gives **54.04**, and ship, boat, car, airplane and lattice tower
+then match the paper within 0.25 points. The paper's run likely detected at full resolution
+everywhere, while the released code refines only around ships. Details in
+[[Phase 5 Evaluation]].

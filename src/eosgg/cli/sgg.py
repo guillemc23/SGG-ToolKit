@@ -1,5 +1,6 @@
-"""``eosgg sgg``: convert RPCM checkpoints and generate scene graphs (PredCls, SGCls, SGDet)."""
+"""``eosgg sgg``: convert RPCM checkpoints, generate scene graphs and evaluate them."""
 
+import json
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -8,13 +9,15 @@ import torch
 import typer
 from PIL import Image
 
-from eosgg.data.star_annotations import StarImage, read_cache
+from eosgg.cli.common import annotated_predictions
+from eosgg.data.star import ground_truth_boxes
+from eosgg.data.star_annotations import Split, StarImage, read_cache
+from eosgg.evaluation.sgg import DEFAULT_KS, SceneGraphEvaluator
 from eosgg.models.convert import load_mmdet_checkpoint
 from eosgg.models.detectors.two_stage import BoxType
 from eosgg.models.relation.head import SceneGraph
 from eosgg.models.relation.pairs import allowed_class_pairs
 from eosgg.models.sgg import SceneGraphGenerator, load_rpcm_checkpoint, load_sgg, save_sgg
-from eosgg.ops.obb import poly2obb_min_area
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -73,9 +76,10 @@ def convert(
 
 @app.command(
     help=(
-        "Generate the scene graphs of annotated images. PredCls and SGCls take the ground-truth "
-        "boxes (and, for PredCls, classes) from the annotation cache; SGDet detects the "
-        "objects with HOD-Net. Writes one .pt file per image."
+        "Generate the scene graphs of annotated images (given with --image, or a whole --split). "
+        "PredCls and SGCls take the ground-truth boxes (and, for PredCls, classes) from the "
+        "annotation cache; SGDet detects the objects with HOD-Net. Writes one .pt file per "
+        "image."
     )
 )
 def predict(
@@ -89,7 +93,15 @@ def predict(
         Path,
         typer.Option(exists=True, dir_okay=False, help="eosgg annotation cache (.h5)."),
     ],
-    image: Annotated[list[str], typer.Option(help="Image file name, e.g. 0701.png (repeatable).")],
+    image: Annotated[
+        list[str] | None, typer.Option(help="Image file name, e.g. 0701.png (repeatable).")
+    ] = None,
+    split: Annotated[
+        Split | None, typer.Option(help="Predict every image of this split (after --image).")
+    ] = None,
+    skip_existing: Annotated[
+        bool, typer.Option(help="Skip images whose scene graph file already exists.")
+    ] = False,
     output: Annotated[Path, typer.Option(help="Folder for one scene graph file per image.")] = Path(
         "outputs/scene_graphs"
     ),
@@ -133,6 +145,8 @@ def predict(
         dataset_root: STAR root.
         annotations: Annotation cache.
         image: Image file names.
+        split: Split whose images are all predicted.
+        skip_existing: Skip images with an existing output file (to resume a long run).
         output: Output folder.
         device: Torch device.
         gt_filter: Prune SGCls and horizontal-box SGDet pairs with ground-truth classes.
@@ -141,14 +155,22 @@ def predict(
         tf32: Allow TF32 in cuDNN convolutions and CUDA matmuls.
 
     Raises:
-        typer.Exit: If an image is not in the annotation cache.
+        typer.Exit: If no image is given or an image is not in the annotation cache.
     """
     _, images = read_cache(annotations)
     by_name = {Path(im.file_name).name: im for im in images if im.file_name}
-    missing = [name for name in image if name not in by_name]
+    names = list(image or [])
+    missing = [name for name in names if name not in by_name]
     if missing:
         typer.echo(f"not in the annotation cache: {', '.join(missing)}", err=True)
         raise typer.Exit(code=1)
+    if split is not None:
+        names += [n for n, im in sorted(by_name.items()) if im.split == split and n not in names]
+    if not names:
+        typer.echo("give at least one --image or a --split with images", err=True)
+        raise typer.Exit(code=1)
+    if skip_existing:
+        names = [n for n in names if not (output / f"{Path(n).stem}.pt").exists()]
     model, classes, predicate_names = load_sgg(checkpoint)
     model = model.to(device)
     output.mkdir(parents=True, exist_ok=True)
@@ -156,7 +178,7 @@ def predict(
     previous = (torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32)
     torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = tf32
     try:
-        for name in image:
+        for name in names:
             record = by_name[name]
             graph, objects = _predict_one(model, dataset_root, record, gt_filter, min_side)
             target = output / f"{Path(name).stem}.pt"
@@ -185,6 +207,110 @@ def predict(
         torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = previous
 
 
+@app.command(
+    help=(
+        "Score the scene graphs written by 'eosgg sgg predict' against the annotations with the "
+        "STAR metrics: MR@K, mMR@K and HMR@K (graph-constrained, IoU >= 0.5 for both boxes). "
+        "Ground-truth boxes take the box type of the predictions. Images without ground-truth "
+        "relations or predicted pairs are skipped, as in the legacy evaluation."
+    )
+)
+def evaluate(
+    predictions: Annotated[
+        Path,
+        typer.Argument(exists=True, file_okay=False, help="Folder of predicted .pt files."),
+    ],
+    annotations: Annotated[
+        Path,
+        typer.Option(exists=True, dir_okay=False, help="eosgg annotation cache (.h5)."),
+    ],
+    split: Annotated[
+        Split | None,
+        typer.Option(help="Require a prediction for every image of this split, and only those."),
+    ] = None,
+    k: Annotated[
+        list[int] | None,
+        typer.Option("--k", help="Cut-off K (repeatable; default 1000, 1500, 2000)."),
+    ] = None,
+    iou_threshold: Annotated[
+        float, typer.Option(help="Smallest IoU of a matching subject and object box.")
+    ] = 0.5,
+    pixel_offset: Annotated[
+        float,
+        typer.Option(
+            help="Add this to x2 and y2 of horizontal boxes before the IoU; 1 reproduces the "
+            "legacy x2 - x1 + 1 widths (only SGDet results change)."
+        ),
+    ] = 0.0,
+    output: Annotated[
+        Path | None, typer.Option(dir_okay=False, help="Also write the metrics to this JSON file.")
+    ] = None,
+    per_predicate: Annotated[
+        bool, typer.Option(help="Print the mean recall of each predicate at the largest K.")
+    ] = False,
+) -> None:
+    """Evaluate predicted scene graphs.
+
+    Args:
+        predictions: Folder of ``<image stem>.pt`` files from ``predict``.
+        annotations: Annotation cache.
+        split: Split that the predictions must cover exactly.
+        k: Cut-offs.
+        iou_threshold: Box IoU threshold.
+        pixel_offset: Legacy horizontal-box width offset.
+        output: JSON file for the metrics.
+        per_predicate: Print the per-predicate mean recall.
+
+    Raises:
+        typer.Exit: If there is no prediction, a prediction's image is not annotated, or
+            ``split`` is given and the predictions do not cover it exactly.
+    """
+    vocab, images = read_cache(annotations)
+    files = annotated_predictions(predictions, images, split)
+    evaluator = SceneGraphEvaluator(
+        vocab.num_predicates,
+        ks=tuple(k) if k else DEFAULT_KS,
+        iou_threshold=iou_threshold,
+        pixel_offset=pixel_offset,
+    )
+    for path, record in files:
+        graph = torch.load(path, map_location="cpu", weights_only=False)
+        box_type: BoxType = "obb" if graph["boxes"].shape[-1] == 5 else "hbb"
+        evaluator.update(
+            graph["boxes"],
+            graph["labels"],
+            graph["pairs"],
+            graph["predicates"],
+            ground_truth_boxes(record, box_type),
+            torch.from_numpy(record.labels),
+            torch.from_numpy(record.relations),
+        )
+    metrics = evaluator.compute()
+    typer.echo(metrics.summary())
+    if per_predicate:
+        last = metrics.ks[-1]
+        for name, value in zip(vocab.predicates[1:], metrics.predicate_recall[last], strict=True):
+            typer.echo(f"  {100 * value:6.2f}  {name}")
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        result = {
+            "ks": list(metrics.ks),
+            "recall": metrics.recall,
+            "mean_recall": metrics.mean_recall,
+            "harmonic_recall": metrics.harmonic_recall,
+            "predicate_recall": {
+                str(cut): dict(zip(vocab.predicates[1:], values, strict=True))
+                for cut, values in metrics.predicate_recall.items()
+            },
+            "num_images": metrics.num_images,
+            "num_skipped": metrics.num_skipped,
+            "iou_threshold": iou_threshold,
+            "pixel_offset": pixel_offset,
+        }
+        output.write_text(json.dumps(result, indent=2) + "\n")
+        typer.echo(f"wrote {output}")
+
+
 def _predict_one(
     model: SceneGraphGenerator,
     dataset_root: Path,
@@ -207,7 +333,7 @@ def _predict_one(
     """
     with Image.open(dataset_root / record.file_name) as im:
         pixels = torch.from_numpy(np.asarray(im.convert("RGB")).copy()).permute(2, 0, 1)
-    boxes = _ground_truth_boxes(record, model.box_type)
+    boxes = ground_truth_boxes(record, model.box_type)
     labels = torch.from_numpy(record.labels)
     if model.task == "sgdet":
         matched = gt_filter and model.box_type == "hbb"
@@ -223,21 +349,3 @@ def _predict_one(
         labels if gt_filter else None,
     )
     return graph, objects
-
-
-def _ground_truth_boxes(record: StarImage, box_type: BoxType) -> torch.Tensor:
-    """Ground-truth boxes of an image in a model's box type.
-
-    Args:
-        record: The image's annotations.
-        box_type: ``"obb"`` or ``"hbb"``.
-
-    Returns:
-        ``(N, 5)`` le90 minimum-area rectangles of the polygons, or ``(N, 4)`` boxes
-        ``(x1, y1, x2, y2)`` enclosing them; float32, image pixels.
-    """
-    polygons = torch.from_numpy(record.polygons)
-    if box_type == "obb":
-        return poly2obb_min_area(polygons).float()
-    points = polygons.reshape(-1, 4, 2)
-    return torch.cat((points.amin(dim=1), points.amax(dim=1)), dim=1).float()

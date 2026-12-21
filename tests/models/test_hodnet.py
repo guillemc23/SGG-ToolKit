@@ -7,7 +7,13 @@ import pytest
 import torch
 from torch import nn
 
-from eosgg.models.detectors.hodnet import HBB_HODNET, HODNet, HODNetConfig, merge_detections
+from eosgg.models.detectors.hodnet import (
+    HBB_HODNET,
+    SPLIT_PADDING,
+    HODNet,
+    HODNetConfig,
+    merge_detections,
+)
 from eosgg.models.detectors.oriented_rcnn import OrientedRCNN
 from eosgg.models.detectors.roi_head import Detections
 
@@ -192,3 +198,24 @@ def test_config_defaults_to_the_box_type() -> None:
     assert HODNet(cast(OrientedRCNN, hbb), cast(OrientedRCNN, hbb)).config == HBB_HODNET
     with pytest.raises(ValueError, match="mix box types"):
         HODNet(cast(OrientedRCNN, hbb), cast(OrientedRCNN, FakeBranch(label=1)))
+
+
+def test_detect_patches_runs_every_full_resolution_window_without_merging() -> None:
+    full, coarse = FakeBranch(label=2), FakeBranch(label=3)
+    windows, dets = _hodnet(full, coarse).detect_patches(torch.zeros(3, 100, 150), size=64, gap=16)
+    # x starts 0, 48, 86 and y starts 0, 36, column by column, all at full resolution.
+    assert windows[:, :2].tolist() == [[0, 0], [0, 36], [48, 0], [48, 36], [86, 0], [86, 36]]
+    assert len(full.tiles) == 6 and not coarse.tiles
+    assert [len(d) for d in dets] == [1] * 6
+    centres = [d.boxes[0, :2].tolist() for d in dets]
+    assert centres == [[x + 32, y + 32] for x, y in windows[:, :2].tolist()]
+
+
+def test_detect_patches_pads_with_the_split_tool_value() -> None:
+    full, coarse = FakeBranch(label=2), FakeBranch(label=3)
+    image = torch.full((3, 40, 50), 7.0)
+    windows, _ = _hodnet(full, coarse).detect_patches(image, size=64, gap=16)
+    assert windows.tolist() == [[0, 0, 64, 64]]
+    tile = full.tiles[0]
+    assert torch.equal(tile[:, :40, :50], image)
+    torch.testing.assert_close(tile[:, 50, 60], torch.tensor(SPLIT_PADDING))

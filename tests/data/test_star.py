@@ -8,8 +8,15 @@ from torch.utils.data import DataLoader
 from torchgeo.datamodules.utils import collate_fn_detection
 from torchgeo.datasets import NonGeoDataset
 
-from eosgg.data.star import STAR, STARTiles, export_tiles, load_rgb, tile_file_name
-from eosgg.data.star_annotations import load_star_annotations, write_cache
+from eosgg.data.star import (
+    STAR,
+    STARTiles,
+    export_tiles,
+    ground_truth_boxes,
+    load_rgb,
+    tile_file_name,
+)
+from eosgg.data.star_annotations import load_star_annotations, read_cache, write_cache
 from eosgg.ops.obb import obb2hbb
 
 
@@ -171,3 +178,14 @@ def test_export_tiles_needs_tile_dir(mini_star: MiniStar, cache: Path) -> None:
     ds = STARTiles(mini_star.dataset_root, cache, split="train", size=32, gap=8)
     with pytest.raises(ValueError, match="tile_dir"):
         export_tiles(ds)
+
+
+def test_ground_truth_boxes(mini_star: MiniStar, cache: Path) -> None:
+    sample = STAR(mini_star.dataset_root, cache, split="train", load_image=False)[0]
+    _, images = read_cache(cache)
+    image = next(im for im in images if im.image_id == int(sample["image_id"]))
+    torch.testing.assert_close(ground_truth_boxes(image, "obb"), sample["bbox_xywha"])
+    hbb = ground_truth_boxes(image, "hbb")
+    corners = torch.from_numpy(image.polygons).float().reshape(-1, 4, 2)
+    torch.testing.assert_close(hbb[:, :2], corners.amin(dim=1))
+    torch.testing.assert_close(hbb[:, 2:], corners.amax(dim=1))

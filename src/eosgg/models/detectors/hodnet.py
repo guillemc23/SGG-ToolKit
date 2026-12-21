@@ -26,6 +26,10 @@ details that :class:`HODNetConfig` exposes (:data:`HBB_HODNET` selects the HBB o
 
 Tiles are normalised RGB crops padded at the bottom and right with the legacy padding value
 (about the ImageNet mean colour).
+
+:meth:`HODNet.detect_patches` skips the pyramid: it runs the full branch on every
+full-resolution patch of mmrotate's DOTA split and keeps each patch's detections apart, for
+patch-level evaluation as mmrotate scores a split dataset.
 """
 
 import math
@@ -42,10 +46,13 @@ from eosgg.models.detectors.two_stage import TwoStageDetector
 from eosgg.ops.hbb import batched_nms_exact
 from eosgg.ops.rotated import batched_nms_rotated
 
-__all__ = ["HBB_HODNET", "HODNet", "HODNetConfig", "merge_detections"]
+__all__ = ["HBB_HODNET", "SPLIT_PADDING", "HODNet", "HODNetConfig", "merge_detections"]
 
 # Normalised value of the legacy tile padding (pixels of about (124.2, 116.0, 103.8)).
 LEGACY_PADDING = (0.0081917211329, -0.004901960784, 0.0055655449953)
+
+# RGB pixel value that mmrotate's DOTA split tool pads patches with (BGR (104, 116, 124)).
+SPLIT_PADDING = (124.0, 116.0, 104.0)
 
 
 @dataclass(frozen=True)
@@ -189,6 +196,46 @@ class HODNet(nn.Module):
             levels.append(merge_detections(tiles, cfg.merge_iou))
         return merge_detections(levels, cfg.merge_iou)
 
+    @torch.no_grad()
+    def detect_patches(
+        self,
+        image: torch.Tensor,
+        size: int = 1024,
+        gap: int = 200,
+        padding: tuple[float, float, float] = SPLIT_PADDING,
+    ) -> tuple[torch.Tensor, list[Detections]]:
+        """Detect objects in every full-resolution patch of an image, without merging.
+
+        This is how mmrotate scores a detector on a split dataset: the DOTA split tool cuts
+        the image into overlapping patches (``img_split.py``, single scale), and each patch,
+        no larger than a tile, goes through the *full* branch alone (the small-image path of
+        :meth:`detect`). Patches past the image are padded with ``padding``.
+
+        Args:
+            image: RGB image of shape ``(3, H, W)`` with values in ``[0, 255]``.
+            size: Patch side, in pixels.
+            gap: Overlap between neighbouring patches, in pixels.
+            padding: RGB pixel value of the padding, before normalisation.
+
+        Returns:
+            A tuple ``(windows, detections)``: the ``(K, 4)`` int64 patch windows
+            ``(x1, y1, x2, y2)`` from :func:`eosgg.data.tiling.sliding_windows`, and per
+            window its detections in original image pixels, sorted by decreasing score.
+        """
+        cfg = self.config
+        normalised = self._normalise(image)
+        mean = self.full.pixel_mean.flatten().cpu()
+        std = self.full.pixel_std.flatten().cpu()
+        fill = ((torch.tensor(padding) - mean) / std).tolist()
+        height, width = image.shape[-2:]
+        windows = sliding_windows(width, height, size, gap, cfg.img_rate_thr)
+        results: list[Detections] = []
+        for batch in _chunks(windows.tolist(), cfg.tile_batch_size):
+            starts = [(int(x0), int(y0)) for x0, y0, _, _ in batch]
+            tiles = self._detect_tiles(self.full, normalised, starts, size, (*fill,))
+            results.extend(_shift(det, x0, y0) for (x0, y0), det in zip(starts, tiles, strict=True))
+        return windows, results
+
     def _level_scales(self, height: int, width: int) -> list[float]:
         """Downsampling factor of every pyramid level of a large image.
 
@@ -313,7 +360,12 @@ class HODNet(nn.Module):
         return bool(hit.any())
 
     def _detect_tiles(
-        self, branch: TwoStageDetector, image: torch.Tensor, starts: Sequence[tuple[int, int]]
+        self,
+        branch: TwoStageDetector,
+        image: torch.Tensor,
+        starts: Sequence[tuple[int, int]],
+        size: int | None = None,
+        padding_value: tuple[float, ...] | None = None,
     ) -> list[Detections]:
         """Run a branch on tiles cropped from a normalised image.
 
@@ -321,13 +373,16 @@ class HODNet(nn.Module):
             branch: Detector to run.
             image: ``(3, H, W)`` normalised image.
             starts: Top-left ``(x, y)`` of each tile; tiles past the image are padded.
+            size: Tile side; defaults to the configured tile size.
+            padding_value: Normalised RGB padding; defaults to the configured one.
 
         Returns:
             Per tile, detections in tile pixels.
         """
-        size = self.config.tile_size
+        size = size or self.config.tile_size
+        fill = padding_value or self.config.padding_value
         device = branch.pixel_mean.device
-        padding = torch.tensor(self.config.padding_value, device=image.device)[:, None, None]
+        padding = torch.tensor(fill, device=image.device, dtype=image.dtype)[:, None, None]
         tiles = []
         for x0, y0 in starts:
             tile = padding.expand(3, size, size).clone()

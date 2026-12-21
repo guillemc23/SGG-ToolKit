@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T19:03+01:00
+updated: 2026-12-21T21:48+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,56 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-21 21:48 +0100] engineering | Phase 5 patch-level HOD-Net results
+
+- Operation: `eng-phase-5-patch-results`, on branch `feat/phase-5-evaluation` (PR #9).
+- The test-split patch run finished at 21:46. Patch-level mAP is 43.76 (pyramid 51.80,
+  paper 55.9), so the paper did not score split patches.
+- Offline merges of the two detection folders (scratch script, not committed): full
+  resolution only 43.58; pyramid + full resolution **54.04**, with ship, boat, car, airplane
+  and lattice tower within 0.25 points of the paper. The paper likely detected at full
+  resolution everywhere. Recorded in [[Phase 5 Evaluation]] and [[STAR Benchmark Results]].
+- Next: the direct test, the whole test split with `HODNetConfig(refine_classes=None)`.
+
+## [2026-12-21 21:23 +0100] engineering | Phase 5 patch-level detection scoring
+
+- Operation: `eng-phase-5-patches`, on branch `feat/phase-5-evaluation` (PR #9).
+- Documented `dd1ca67`, `22dcfae`, `3b099d5` and `0fe5527`: HOD-Net scored on mmrotate's
+  1024 / 200 px split patches, with per-patch ground truth at polygon IoF 0.7. New:
+  [[eosgg.ops.polygon]]; updated [[eosgg.data.tiling]], [[eosgg.models.detectors]],
+  [[eosgg.cli]], [[Module Notes]] and [[Phase 5 Evaluation]].
+- The test-split patch run stopped at 211 of 264 images in a reboot; resumed at 20:57.
+  The patch mAP will be recorded when the run finishes.
+
+## [2026-12-21 11:31 +0100] engineering | Phase 5 test-split results: SGCls, HBB PredCls, HOD-Net mAP
+
+- Operation: `eng-phase-5-results`, on branch `feat/phase-5-evaluation` (PR #9).
+- OBB SGCls and HBB PredCls finished overnight; HMR@1500 = 37.81 and 48.25 (paper 37.89 and
+  48.33), every metric within 0.12 points. Recorded in [[Phase 5 Evaluation]] and
+  [[STAR Benchmark Results]]; README results table in `0e04ff0`.
+- OBB HOD-Net: a reboot stopped the run at 253 of 264 images; `--skip-existing` finished it.
+  mAP 51.80 vs the paper's 55.9. The ground truth matches the official test annotations
+  (43,828 objects) and no image is capped. On 33 test images, adding full-resolution windows
+  to the legacy half-resolution pyramid raises mAP from 56.44 to 58.99 (airplanes and
+  boarding bridges, not cars): resolution explains part of the gap. Patch-level scoring is
+  still untested.
+
+## [2026-12-21 02:23 +0100] engineering | Phase 5 implemented: STAR evaluation metrics
+
+- Operation: `eng-phase-5-done`, on branch `feat/phase-5-evaluation` (started 01:41 from
+  `gui-dev` at `c068d78`, after PRs #5, #6 and #7 were merged).
+- Added [[eosgg.evaluation]] (scene graph MR@K / mMR@K / HMR@K and detection mAP), `eosgg sgg
+  evaluate`, `eosgg detector evaluate`, `sgg predict --split`, `--skip-existing` on both
+  `predict` commands, and `eosgg.data.star.ground_truth_boxes`. New: [[Phase 5 Evaluation]],
+  [[ADR-0012 Evaluation scope and legacy metric definitions]]; updated [[eosgg.cli]],
+  [[eosgg.data.star]], [[Package Architecture]], [[Legacy Environment and MMCV Parity]] and
+  [[Module Notes]].
+- Parity: the metrics match the legacy `evaluate_relation_of_one_image` (exact) and
+  `eval_rbbox_map` / `eval_map` (1e-6) on synthetic fixtures. OBB RPCM PredCls on the test
+  split: MR / mMR / HMR @1500 = 64.00 / 41.17 / 50.11 (paper 64.23 / 41.24 / 50.23).
+- Finding: MMCV 1.6's `box_iou_rotated` fails on exactly same-shape boxes with collinear
+  edges (0.31 for 0.90).
 
 ## [2026-12-20 19:03 +0100] engineering | Phase 4c PR #7 opened; CI tolerance fix
 

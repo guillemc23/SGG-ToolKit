@@ -7,10 +7,11 @@ candidate object pairs and predicts the relationships between them, producing a 
 `<subject, relationship, object>` triplets. It targets the
 [STAR](https://linlin-dev.github.io/project/STAR.html) benchmark first.
 
-> **Status: RPCM scene graphs (Phase 4).** Box structures, pure-PyTorch rotated ops (verified
+> **Status: evaluation (Phase 5).** Box structures, pure-PyTorch rotated ops (verified
 > against MMCV), torchgeo-compatible STAR datasets, both HOD-Net detectors (oriented and
 > horizontal boxes) and the RPCM relation model in all three settings reproduce the upstream
-> toolkit from its published weights. The remaining models are being ported from the upstream
+> toolkit from its published weights, and the STAR metrics (MR@K, mMR@K, HMR@K and detection
+> mAP) reproduce its evaluation code. The remaining models are being ported from the upstream
 > toolkit in `legacy/` one module at a time, without MMCV, MMDetection, MMRotate, apex or custom
 > CUDA extensions.
 
@@ -138,6 +139,58 @@ model, classes, predicates = load_sgg(Path("checkpoints/rpcm_sgdet.pt"))
 graph = model.cuda()(image)  # SGDet: graph.boxes, graph.labels, graph.scores are the detections
 ```
 
+## Evaluation
+
+The STAR metrics score saved predictions. `predict` writes one file per image (`--split` runs
+a whole split, `--skip-existing` resumes an interrupted run) and `evaluate` scores a folder:
+
+```bash
+# Scene graphs: MR@K, mMR@K and HMR@K at K = 1000, 1500, 2000
+uv run eosgg sgg predict checkpoints/rpcm_predcls.pt /path/to/STAR \
+    --annotations data/processed/star_sgg.h5 --split test --output outputs/eval/obb_predcls \
+    --skip-existing --top 0
+uv run eosgg sgg evaluate outputs/eval/obb_predcls --annotations data/processed/star_sgg.h5 \
+    --split test --output outputs/eval/obb_predcls.json
+# Detection: per-class AP and mAP (PASCAL VOC 2007, IoU 0.5)
+uv run eosgg detector predict checkpoints/hodnet_obb_swin_l.pt /path/to/STAR/STAR-object/test/*/*.png \
+    --output outputs/eval/obb_detector --skip-existing
+uv run eosgg detector evaluate outputs/eval/obb_detector --annotations data/processed/star_sgg.h5 \
+    --split test
+```
+
+A relation is recalled at K when one of the K best triplets has its subject class, predicate
+and object class, and boxes overlapping both of its boxes with IoU 0.5. MR@K divides the
+recalled relations by the image's distinct pairs (STAR pairs can carry several predicates),
+mMR@K averages the recall of each predicate, and HMR@K is their harmonic mean. These
+definitions, and the legacy evaluation's quirks (skipped images, absent predicates counting
+0), follow the upstream code; `--pixel-offset 1` reproduces its `x2 - x1 + 1` box widths.
+From Python, `eosgg.evaluation.SceneGraphEvaluator` and `DetectionEvaluator` take plain tensors.
+
+On the STAR test split (264 images) the published weights reproduce the paper; the small
+differences come from the ground truth, which eosgg reads at full precision where the paper
+used the toolkit's rounded `.h5` file:
+
+| Model, K = 1500 / 2000 | MR@K | mMR@K | HMR@K |
+| --- | --- | --- | --- |
+| OBB RPCM PredCls, eosgg | 64.00 / 65.64 | 41.17 / 42.18 | 50.11 / 51.36 |
+| OBB RPCM PredCls, paper | 64.23 / 65.86 | 41.24 / 42.30 | 50.23 / 51.51 |
+| OBB RPCM SGCls, eosgg | 51.19 / 52.60 | 29.97 / 30.78 | 37.81 / 38.84 |
+| OBB RPCM SGCls, paper | 51.29 / 52.72 | 30.04 / 30.85 | 37.89 / 38.92 |
+| HBB RPCM PredCls, eosgg | 64.17 / 65.61 | 38.66 / 39.61 | 48.25 / 49.40 |
+| HBB RPCM PredCls, paper | 64.27 / 65.67 | 38.73 / 39.70 | 48.33 / 49.48 |
+
+The OBB HOD-Net (Swin-L) reaches 51.80 mAP (VOC 2007, IoU 0.5) on whole test images, against
+the paper's 55.9. The ground truth is the same 43,828 objects as the official test
+annotations; the gap is in the inference. Like the legacy toolkit, HOD-Net starts its pyramid
+at half resolution on large images and looks at full resolution only around ships. On 33 test
+images, adding full-resolution windows raises the mAP from 56.4 to 59.0 (airplanes and
+boarding bridges gain most, cars do not), so resolution explains part of the gap but not all
+of it.
+
+Predicting the test split takes about 25–33 minutes for PredCls or SGCls on a 24 GB laptop
+GPU (most of it reading the largest images) and about 2 hours 15 minutes for HOD-Net
+detection; scoring takes seconds.
+
 ## Development
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing. In short:
@@ -158,7 +211,8 @@ vault under `vault/SGG/`.
 3. Oriented detector (Swin-L + Oriented R-CNN), with a converter for the published checkpoints
 4. Pair pruning (PPG) and relationship heads (RPCM done for PredCls, SGCls and SGDet on oriented
    and horizontal boxes; Motifs, IMP, GPS-Net, ...)
-5. Training engine and SGG evaluation; `legacy/` is then removed
+5. SGG evaluation (MR@K, mMR@K, HMR@K) and detection mAP, checked against the paper
+6. Training engine (`torch.amp`, `torchrun` DDP, configs); `legacy/` is then removed
 
 ## Acknowledgements
 

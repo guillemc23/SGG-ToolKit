@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T18:59+01:00
+updated: 2026-12-21T21:48+01:00
 tags:
   - meta
   - hot-cache
@@ -15,11 +15,13 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-20 18:59 +0100: [[Phase 4c HBB]] is implemented on `feat/phase-4c-hbb` (stacked on PRs #5 and #6). All
-published STAR checkpoints now run in plain PyTorch: the HBB HOD-Net (`HBB_swin_L_OBD.pth`) and
-`LHBB_RPCM_{PredCls,SGCls,SGDet}.pth`, matching the legacy toolkit on test images 0701 and 0717
-([[ADR-0011 Horizontal-box port and legacy quirks]]). Tile windows now follow the legacy
-column-major order. 361 tests pass, plus 13 local-only ones.
+2026-12-21 11:31 +0100: [[Phase 5 Evaluation]] is implemented on `feat/phase-5-evaluation` (PR #9;
+PRs #5-#7 merged). [[eosgg.evaluation]] ports the STAR metrics: MR@K, mMR@K, HMR@K (exact against the
+legacy `sgg_eval.py`) and VOC 2007 detection mAP (exact against mmrotate / mmdet). OBB RPCM
+PredCls / SGCls and HBB PredCls on the test split are within 0.23 points of the paper
+(HMR@1500 50.11 / 37.81 / 48.25); OBB HOD-Net reaches 51.80 mAP vs 55.9. Training moved to Phase 6
+([[ADR-0012 Evaluation scope and legacy metric definitions]]). 393 tests pass, plus 13
+local-only ones.
 
 ## Key Recent Facts
 
@@ -34,6 +36,26 @@ column-major order. 361 tests pass, plus 13 local-only ones.
 
 ## Recent Changes
 
+- 2026-12-21 21:48 +0100: HOD-Net patch-level mAP is 43.76, so the paper did not score
+  patches. Pyramid + full-resolution detections merged and scored on whole images give
+  54.04 (paper 55.9), with ship, boat, car, airplane and lattice tower within 0.25 points.
+  The paper likely detected at full resolution everywhere; the released code refines only
+  ship tiles. Next: a test-split run with `refine_classes=None`.
+- 2026-12-21 21:23 +0100: patch-level HOD-Net scoring as mmrotate scores a split dataset:
+  `detector predict --patches` (full branch on 1024 / 200 px patches, not merged) and
+  `detector evaluate` per patch, with ground truth at polygon IoF 0.7 ([[eosgg.ops.polygon]],
+  `window_objects` in [[eosgg.data.tiling]]). The test-split run was resumed at 20:57 after a
+  reboot (211 of 264 done); the patch mAP is pending.
+- 2026-12-21 11:31 +0100: Phase 5 test-split runs finished. Scene graphs match the paper; the
+  OBB HOD-Net gives 51.80 vs 55.9 mAP on the same ground truth. The legacy pyramid starts at
+  half resolution (full resolution only around ships): adding full-resolution windows gives
+  +2.5 mAP on 33 images (airplanes, boarding bridges), not cars. Open: patch-level scoring.
+  Next: PR #9 review, then training (Phase 6) and SGDet memory chunking.
+- 2026-12-21 02:23 +0100: Phase 5 done for evaluation. `eosgg sgg evaluate`, `eosgg detector
+  evaluate`, `predict --split` and `--skip-existing`. MMCV 1.6's rotated IoU is also wrong for
+  exactly same-shape boxes with collinear edges (not met by real detections). OBB SGCls, HBB
+  PredCls and the HOD-Net mAP test runs were queued at 02:22. Next: training engine (Phase 6),
+  SGDet memory chunking.
 - 2026-12-20 18:59 +0100: Phase 4c done for HBB. The HBB scripts keep PPG in SGDet (with
   ground-truth-matched labels, a leak reproduced by default in the CLI) and use 4 GCN steps in
   SGCls; HBB SGDet on 0717 takes about 20 s. The tile order bug (row vs column) only showed on
@@ -73,9 +95,11 @@ column-major order. 361 tests pass, plus 13 local-only ones.
 
 ## Active Threads
 
-- Next: the user reviews PR #5 (Phase 4) and the Phase 4b PR. Then HBB checkpoints
-  (Phase 4c: horizontal HOD-Net, `PPG_HBB`, HBB geometry) or evaluation (Phase 5). SGDet on
-  dense images needs pair chunking in RPCM (`perf:`).
+- Next: the user reviews PR #9 (Phase 5). Then training (Phase 6). SGDet on dense images
+  needs pair chunking in RPCM (`perf:`).
+- HOD-Net mAP gap (51.80 vs 55.9): not patch scoring (43.76). Pyramid + full resolution
+  gives 54.04; next is the direct test with `HODNetConfig(refine_classes=None)` on the test
+  split (no CLI flag yet). Outputs are in `outputs/eval/` (git-ignored).
 - Converted weights (git-ignored): `checkpoints/hodnet_obb_swin_l.pt`, `rpcm_{predcls,sgcls,sgdet}.pt`, from
   `/mnt/d/star/weights/`.
 - Dataset: `/mnt/d/star`; cache via `eosgg data prepare-annotations`.

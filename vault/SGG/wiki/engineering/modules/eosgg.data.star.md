@@ -3,7 +3,7 @@ type: module
 title: "eosgg.data.star"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T03:11+01:00
+updated: 2026-12-21T02:23+01:00
 tags:
   - engineering
   - module
@@ -11,6 +11,7 @@ tags:
   - star
   - torchgeo
 related:
+  - "[[Phase 5 Evaluation]]"
   - "[[Phase 2 Data]]"
   - "[[eosgg.data.star_annotations]]"
   - "[[eosgg.data.tiling]]"
@@ -59,3 +60,11 @@ OBBs are `poly2obb_min_area` of the annotated polygons
 - Real data with the defaults: train 70,383 tiles (45,347 empty), val 32,641 (23,288 empty),
   test 23,702 (14,996 empty). Building the index takes 8.1 s / 4.1 s / 2.7 s. Cropping one tile
   from a source image takes 0.9 s, so prepare tiles before training.
+
+## Whole-image ground truth (Phase 5, 2026-12-21 01:58 +0100, `222ffca`)
+
+`ground_truth_boxes(image, box_type)` returns an annotated image's boxes as le90 minimum-area
+rectangles (`"obb"`, the same as a `STAR` sample's `bbox_xywha`) or as the polygons' envelopes
+(`"hbb"`, which the legacy horizontal-box models used; they can be smaller than a sample's
+`bbox_xyxy`, which encloses the oriented box). It moved here from the scene graph CLI so that
+both evaluate commands and `sgg predict` share it.

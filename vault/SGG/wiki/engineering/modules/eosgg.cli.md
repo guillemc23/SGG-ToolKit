@@ -3,13 +3,15 @@ type: module
 title: "eosgg.cli"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T18:59+01:00
+updated: 2026-12-21T21:23+01:00
 tags:
   - engineering
   - module
   - cli
   - typer
 related:
+  - "[[Phase 5 Evaluation]]"
+  - "[[eosgg.evaluation]]"
   - "[[Phase 4c HBB]]"
   - "[[eosgg.models.sgg]]"
   - "[[Phase 4 Relation]]"
@@ -22,7 +24,8 @@ related:
 
 # `eosgg.cli`
 
-**Files:** `src/eosgg/cli/main.py`, `src/eosgg/cli/data.py`, `src/eosgg/cli/detector.py` · **Added:** `ecc7a79` (2026-12-20
+**Files:** `src/eosgg/cli/main.py`, `src/eosgg/cli/data.py`, `src/eosgg/cli/detector.py`,
+`src/eosgg/cli/sgg.py`, `src/eosgg/cli/common.py` · **Added:** `ecc7a79` (2026-12-20
 03:02 +0100) · **Tests:** `tests/cli/test_data_cli.py`, `tests/cli/test_detector_cli.py`
 
 The `eosgg` console script (`[project.scripts] eosgg = "eosgg.cli.main:app"`), a Typer app
@@ -111,3 +114,53 @@ uv run eosgg sgg predict checkpoints/rpcm_sgdet.pt /mnt/d/star/STAR/STAR \
   `--gt-filter` (default on) also passes them to horizontal SGDet, whose PPG then reads
   ground-truth-matched labels like the legacy evaluation. `--min-side` measures the shorter
   side of either box type.
+
+## Evaluation (Phase 5, 2026-12-21 01:50-01:58 +0100, `8dbaf43`, `66a905e`, `222ffca`, `15ee1b8`)
+
+```bash
+# Scene graphs of a whole split (resumable), then the STAR metrics
+uv run eosgg sgg predict checkpoints/rpcm_predcls.pt /mnt/d/star/STAR/STAR \
+    --annotations data/processed/star_sgg.h5 --split test --output outputs/eval/obb_predcls \
+    --skip-existing --top 0
+uv run eosgg sgg evaluate outputs/eval/obb_predcls --annotations data/processed/star_sgg.h5 \
+    --split test --output outputs/eval/obb_predcls.json
+# Detections of the test images, then the per-class AP and mAP
+uv run eosgg detector predict checkpoints/hodnet_obb_swin_l.pt <test images> \
+    --output outputs/eval/obb_detector --skip-existing
+uv run eosgg detector evaluate outputs/eval/obb_detector --annotations data/processed/star_sgg.h5 \
+    --split test
+```
+
+- `sgg predict` takes `--split` (every image of the split, after any `--image`; one of the two
+  is required) and `--skip-existing`; `detector predict` takes `--skip-existing`.
+- `sgg evaluate` prints MR, mMR and HMR at each K (`--k`, repeatable, default 1000, 1500,
+  2000) and the number of evaluated and skipped images. Options: `--iou-threshold`,
+  `--pixel-offset` (1 = legacy horizontal widths), `--per-predicate` (recall of each
+  predicate at the largest K), `--output` (JSON).
+- `detector evaluate` prints a per-class table (ground truths, detections, recall, AP) and
+  the mAP. Options: `--iou-threshold`, `--mode 11points|area`, `--pixel-offset`, `--output`.
+- Both evaluate commands rebuild the ground truth in the predictions' box type
+  (`eosgg.data.star.ground_truth_boxes`) and, with `--split`, refuse a folder that does not
+  cover the split exactly. The file lookup is shared in `eosgg.cli.common`
+  (`annotated_predictions`). See [[eosgg.evaluation]].
+
+## Patch-level detection scoring (Phase 5, 2026-12-21 12:08 +0100, `0fe5527`)
+
+```bash
+uv run eosgg detector predict checkpoints/hodnet_obb_swin_l.pt <test images> \
+    --output outputs/eval/obb_detector_patches --patches --skip-existing
+uv run eosgg detector evaluate outputs/eval/obb_detector_patches \
+    --annotations data/processed/star_sgg.h5 --split test
+```
+
+- `predict --patches` (with `--patch-size 1024`, `--patch-gap 200`) calls
+  `HODNet.detect_patches` ([[eosgg.models.detectors]]). The file keeps the boxes in image
+  pixels and adds `patches` `(K, 4)` (windows `x1, y1, x2, y2`) and `patch_index` `(N,)`.
+- `evaluate` recognises such files and scores them **patch by patch**: each patch is one
+  evaluator update, against the objects assigned to it by `window_objects`
+  ([[eosgg.data.tiling]], [[eosgg.ops.polygon]]) with `--iof-threshold` (default 0.7, as
+  mmrotate's split). An object in several patches counts once per patch, as in mmrotate's
+  split test set. The summary counts patches (`N patches`, `from M images`), and the JSON
+  records `patches` and `iof_threshold`. A folder that mixes whole-image and patch files is
+  refused.
+- Test: `test_evaluate_patches` (`tests/cli/test_detector_cli.py`).
