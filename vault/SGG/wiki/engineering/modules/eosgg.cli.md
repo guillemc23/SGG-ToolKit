@@ -3,7 +3,7 @@ type: module
 title: "eosgg.cli"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-21T02:23+01:00
+updated: 2026-12-21T21:23+01:00
 tags:
   - engineering
   - module
@@ -143,3 +143,24 @@ uv run eosgg detector evaluate outputs/eval/obb_detector --annotations data/proc
   (`eosgg.data.star.ground_truth_boxes`) and, with `--split`, refuse a folder that does not
   cover the split exactly. The file lookup is shared in `eosgg.cli.common`
   (`annotated_predictions`). See [[eosgg.evaluation]].
+
+## Patch-level detection scoring (Phase 5, 2026-12-21 12:08 +0100, `0fe5527`)
+
+```bash
+uv run eosgg detector predict checkpoints/hodnet_obb_swin_l.pt <test images> \
+    --output outputs/eval/obb_detector_patches --patches --skip-existing
+uv run eosgg detector evaluate outputs/eval/obb_detector_patches \
+    --annotations data/processed/star_sgg.h5 --split test
+```
+
+- `predict --patches` (with `--patch-size 1024`, `--patch-gap 200`) calls
+  `HODNet.detect_patches` ([[eosgg.models.detectors]]). The file keeps the boxes in image
+  pixels and adds `patches` `(K, 4)` (windows `x1, y1, x2, y2`) and `patch_index` `(N,)`.
+- `evaluate` recognises such files and scores them **patch by patch**: each patch is one
+  evaluator update, against the objects assigned to it by `window_objects`
+  ([[eosgg.data.tiling]], [[eosgg.ops.polygon]]) with `--iof-threshold` (default 0.7, as
+  mmrotate's split). An object in several patches counts once per patch, as in mmrotate's
+  split test set. The summary counts patches (`N patches`, `from M images`), and the JSON
+  records `patches` and `iof_threshold`. A folder that mixes whole-image and patch files is
+  refused.
+- Test: `test_evaluate_patches` (`tests/cli/test_detector_cli.py`).

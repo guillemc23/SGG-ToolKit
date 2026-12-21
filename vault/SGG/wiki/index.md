@@ -48,7 +48,7 @@ Start with [[overview|Vault overview]]. See [[hot|Recent context]] and
   - [[wiki/engineering/modules/eosgg.data.star_annotations|eosgg.data.star_annotations]], [[wiki/engineering/modules/eosgg.data.tiling|eosgg.data.tiling]], [[wiki/engineering/modules/eosgg.data.star|eosgg.data.star]], [[wiki/engineering/modules/eosgg.data.transforms|eosgg.data.transforms]], [[wiki/engineering/modules/eosgg.data.collate|eosgg.data.collate]], [[wiki/engineering/modules/eosgg.cli|eosgg.cli]]
   - [[wiki/engineering/modules/eosgg.models.backbones|eosgg.models.backbones]], [[wiki/engineering/modules/eosgg.models.necks|eosgg.models.necks]], [[wiki/engineering/modules/eosgg.models.detectors|eosgg.models.detectors]], [[wiki/engineering/modules/eosgg.models.convert|eosgg.models.convert]]
   - [[wiki/engineering/modules/eosgg.ops.raster|eosgg.ops.raster]], [[wiki/engineering/modules/eosgg.ops.resize|eosgg.ops.resize]], [[wiki/engineering/modules/eosgg.models.relation|eosgg.models.relation]], [[wiki/engineering/modules/eosgg.models.sgg|eosgg.models.sgg]]
-  - [[wiki/engineering/modules/eosgg.evaluation|eosgg.evaluation]]
+  - [[wiki/engineering/modules/eosgg.evaluation|eosgg.evaluation]], [[wiki/engineering/modules/eosgg.ops.polygon|eosgg.ops.polygon]]
 - Decisions
   - [[wiki/engineering/decisions/ADR-0001 Fresh src package with legacy reference|ADR-0001]]: fresh `src/eosgg` package, with upstream in `legacy/`
   - [[wiki/engineering/decisions/ADR-0002 Plain PyTorch without OpenMMLab|ADR-0002]]: no MMCV/MMRotate/apex; pure-PyTorch ops and detector

@@ -3,7 +3,7 @@ type: engineering
 title: "Phase 5 Evaluation"
 status: developing
 created: 2026-12-21T02:23+01:00
-updated: 2026-12-21T11:31+01:00
+updated: 2026-12-21T21:23+01:00
 tags:
   - engineering
   - changelog
@@ -12,6 +12,7 @@ tags:
 related:
   - "[[ADR-0012 Evaluation scope and legacy metric definitions]]"
   - "[[eosgg.evaluation]]"
+  - "[[eosgg.ops.polygon]]"
   - "[[STAR Evaluation Metrics]]"
   - "[[STAR Benchmark Results]]"
   - "[[Phase 4c HBB]]"
@@ -60,6 +61,10 @@ Training moves to Phase 6 ([[ADR-0012 Evaluation scope and legacy metric definit
 | `494b99c` | 2026-12-21 02:03 +0100 | `perf: compute relation-matching iou once per object pair` |
 | `d40ecd1` | 2026-12-21 02:23 +0100 | `docs: document evaluation in the readme` |
 | `0e04ff0` | 2026-12-21 11:30 +0100 | `docs: add sgcls, hbb predcls and hod-net test results to readme` |
+| `dd1ca67` | 2026-12-21 12:05 +0100 | `feat: add polygon-in-window iof matching mmrotate's split tool` |
+| `22dcfae` | 2026-12-21 12:06 +0100 | `feat: assign objects to windows like mmrotate's dota split` |
+| `3b099d5` | 2026-12-21 12:06 +0100 | `feat: detect full-resolution patches with hod-net's full branch` |
+| `0fe5527` | 2026-12-21 12:08 +0100 | `feat: score hod-net on split patches from the detector cli` |
 
 ## Parity with the legacy code
 
@@ -132,8 +137,27 @@ published checkpoints, full precision (no TF32), on the RTX PRO 5000 laptop GPU.
   from a few dense images (car AP is 67.8 on the subset, 49.7 on the whole split), so
   resolution explains part of the gap but not all of it.
 - Still open: whether the paper scored 1024 px split patches (mmrotate's `DOTADataset` on
-  `test/annfiles/`, as the legacy config suggests) or used another checkpoint. Scoring
-  patches would need per-tile ground truth in `eosgg detector evaluate`.
+  `test/annfiles/`, as the legacy config suggests) or used another checkpoint. Patch-level
+  scoring was added at 12:08 (next section) to test this.
+
+### Patch-level detection scoring (2026-12-21 12:08 +0100)
+
+To score HOD-Net the way mmrotate scores a split dataset, four commits (`dd1ca67`,
+`22dcfae`, `3b099d5`, `0fe5527`) reproduce the DOTA split tool's evaluation set without
+mmrotate or shapely:
+
+- **Patches:** single scale, 1024 px with a 200 px gap, padded with the split tool's value,
+  each run through the full branch alone and not merged (`HODNet.detect_patches`,
+  [[eosgg.models.detectors]]; `eosgg detector predict --patches`).
+- **Ground truth per patch:** the objects with at least 0.7 of their polygon area inside the
+  patch, kept whole (`window_objects`, [[eosgg.data.tiling]]; the IoF is
+  [[eosgg.ops.polygon]], checked against shapely).
+- **Scoring:** `eosgg detector evaluate` updates the VOC evaluator once per patch, so an
+  object that two patches share is counted in both ([[eosgg.cli]]).
+
+The test-split run (`outputs/eval/obb_detector_patches`) started at 12:09. A reboot stopped
+it at 211 of 264 images (last file 13:02); it was resumed with `--skip-existing` at 20:57.
+Results pending.
 
 ## Deviations and open points
 

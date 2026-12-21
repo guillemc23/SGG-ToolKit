@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-21T11:31+01:00
+updated: 2026-12-21T21:23+01:00
 tags:
   - meta
   - hot-cache
@@ -36,6 +36,11 @@ local-only ones.
 
 ## Recent Changes
 
+- 2026-12-21 21:23 +0100: patch-level HOD-Net scoring as mmrotate scores a split dataset:
+  `detector predict --patches` (full branch on 1024 / 200 px patches, not merged) and
+  `detector evaluate` per patch, with ground truth at polygon IoF 0.7 ([[eosgg.ops.polygon]],
+  `window_objects` in [[eosgg.data.tiling]]). The test-split run was resumed at 20:57 after a
+  reboot (211 of 264 done); the patch mAP is pending.
 - 2026-12-21 11:31 +0100: Phase 5 test-split runs finished. Scene graphs match the paper; the
   OBB HOD-Net gives 51.80 vs 55.9 mAP on the same ground truth. The legacy pyramid starts at
   half resolution (full resolution only around ships): adding full-resolution windows gives
@@ -87,8 +92,9 @@ local-only ones.
 
 - Next: the user reviews PR #9 (Phase 5). Then training (Phase 6). SGDet on dense images
   needs pair chunking in RPCM (`perf:`).
-- HOD-Net mAP gap (51.80 vs 55.9): half-resolution inference explains part of it; still to
-  check whether the paper scored 1024 px split patches.
+- HOD-Net mAP gap (51.80 vs 55.9): half-resolution inference explains part of it. The
+  patch-level run (`outputs/eval/obb_detector_patches`) will show whether the paper scored
+  1024 px split patches; evaluate with `eosgg detector evaluate ... --split test`.
 - Converted weights (git-ignored): `checkpoints/hodnet_obb_swin_l.pt`, `rpcm_{predcls,sgcls,sgdet}.pt`, from
   `/mnt/d/star/weights/`.
 - Dataset: `/mnt/d/star`; cache via `eosgg data prepare-annotations`.

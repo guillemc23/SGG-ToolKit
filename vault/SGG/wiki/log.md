@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-21T11:31+01:00
+updated: 2026-12-21T21:23+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,16 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-21 21:23 +0100] engineering | Phase 5 patch-level detection scoring
+
+- Operation: `eng-phase-5-patches`, on branch `feat/phase-5-evaluation` (PR #9).
+- Documented `dd1ca67`, `22dcfae`, `3b099d5` and `0fe5527`: HOD-Net scored on mmrotate's
+  1024 / 200 px split patches, with per-patch ground truth at polygon IoF 0.7. New:
+  [[eosgg.ops.polygon]]; updated [[eosgg.data.tiling]], [[eosgg.models.detectors]],
+  [[eosgg.cli]], [[Module Notes]] and [[Phase 5 Evaluation]].
+- The test-split patch run stopped at 211 of 264 images in a reboot; resumed at 20:57.
+  The patch mAP will be recorded when the run finishes.
 
 ## [2026-12-21 11:31 +0100] engineering | Phase 5 test-split results: SGCls, HBB PredCls, HOD-Net mAP
 

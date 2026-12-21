@@ -3,13 +3,15 @@ type: module
 title: "eosgg.data.tiling"
 status: stable
 created: 2026-12-20T03:05+01:00
-updated: 2026-12-20T18:59+01:00
+updated: 2026-12-21T21:23+01:00
 tags:
   - engineering
   - module
   - data
   - tiling
 related:
+  - "[[Phase 5 Evaluation]]"
+  - "[[eosgg.ops.polygon]]"
   - "[[Phase 4c HBB]]"
   - "[[Phase 2 Data]]"
   - "[[eosgg.data.star]]"
@@ -31,6 +33,7 @@ Sliding windows over large images, and the part of the scene graph that falls in
 | `sliding_windows(width, height, size, gap, img_rate_thr=0.6)` | `(K, 4)` int64 `xyxy` windows, column by column (x, then y), like the legacy `get_sliding_window` (row by row until Phase 4c, `5efd5f4`). |
 | `tile_scene_graph(boxes, relations, windows, iof_thr=0.1)` | `list[Tile]`: kept object indices, `truncated` flags, relations remapped to tile indices. |
 | `Tile` | `window`, `object_index`, `truncated`, `relations` |
+| `window_objects(polygons, windows, iof_thr=0.7)` | Per window, the `(n,)` int64 indices of the objects with at least `iof_thr` of their polygon inside it (mmrotate's DOTA split; Phase 5, `22dcfae`). |
 
 Object assignment uses exact rotated IoF (`box_iou_rotated(mode="iof")` against the window as
 an OBB). A relation is kept in a tile when **both** endpoints are kept there.
@@ -63,3 +66,17 @@ HBB HOD-Net batches tiles four at a time in this order and checks the refinement
 on the last tile of a batch, so on test image 0717 the row-by-row order refined other areas and
 80 of 347 detections differed; with the legacy order 346 are identical. Prepared tile files
 are named by their coordinates and stay valid; only the dataset's index order changes.
+
+## Addition: mmrotate split object assignment (Phase 5, 2026-12-21 12:06 +0100, `22dcfae`)
+
+`window_objects` ports `get_window_obj` from mmrotate's DOTA split tool
+(`tools/data/dota/split/img_split.py`), for patch-level detection scoring
+([[Phase 5 Evaluation]]). An object belongs to every window that holds at least `iof_thr`
+(0.7 in mmrotate's split configs) of its **polygon** area, computed by
+[[eosgg.ops.polygon]]. The patch annotation keeps the whole object, truncated or not, and
+`DOTADataset` (`difficulty=100`) does not ignore truncated objects, so neither does eosgg.
+
+This differs from `tile_scene_graph`, which measures the IoF of the object's minimum-area
+**OBB** against the window (`box_iou_rotated(mode="iof")`) at the legacy toolkit's 0.1 and
+flags truncated objects. The two answer different questions: training tiles for the
+relation pipeline versus mmrotate's evaluation patches.
