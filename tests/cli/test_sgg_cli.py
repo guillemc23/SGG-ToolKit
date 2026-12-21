@@ -278,3 +278,32 @@ def test_hbb_sgdet_predict_matches_ground_truth(
     assert seen[-1].tolist() == [1, 3]  # the predicted classes
     graph = torch.load(out / "0001.pt", weights_only=True)
     assert torch.equal(graph["boxes"], boxes)
+
+
+def test_predict_split_and_skip_existing(tmp_path: Path) -> None:
+    source = _rpcm_checkpoint(tmp_path / "rpcm.pth")
+    cache = _annotations(tmp_path)
+    converted = tmp_path / "sgg.pt"
+    args = ["sgg", "convert", str(source), str(converted), "--annotations", str(cache),
+            "--task", "predcls"]  # fmt: skip
+    assert runner.invoke(app, args).exit_code == 0
+    out = tmp_path / "graphs"
+    args = ["sgg", "predict", str(converted), str(tmp_path), "--annotations", str(cache),
+            "--split", "test", "--output", str(out), "--device", "cpu"]  # fmt: skip
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert sorted(p.name for p in out.iterdir()) == ["0001.pt"]  # the test split only
+    result = runner.invoke(app, [*args, "--skip-existing"])
+    assert result.exit_code == 0 and "0001.png" not in result.output
+
+
+def test_predict_needs_an_image(tmp_path: Path) -> None:
+    source = _rpcm_checkpoint(tmp_path / "rpcm.pth")
+    cache = _annotations(tmp_path)
+    converted = tmp_path / "sgg.pt"
+    args = ["sgg", "convert", str(source), str(converted), "--annotations", str(cache),
+            "--task", "predcls"]  # fmt: skip
+    assert runner.invoke(app, args).exit_code == 0
+    args = ["sgg", "predict", str(converted), str(tmp_path), "--annotations", str(cache)]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 1 and "--image" in result.output

@@ -8,7 +8,7 @@ import torch
 import typer
 from PIL import Image
 
-from eosgg.data.star_annotations import StarImage, read_cache
+from eosgg.data.star_annotations import Split, StarImage, read_cache
 from eosgg.models.convert import load_mmdet_checkpoint
 from eosgg.models.detectors.two_stage import BoxType
 from eosgg.models.relation.head import SceneGraph
@@ -73,9 +73,10 @@ def convert(
 
 @app.command(
     help=(
-        "Generate the scene graphs of annotated images. PredCls and SGCls take the ground-truth "
-        "boxes (and, for PredCls, classes) from the annotation cache; SGDet detects the "
-        "objects with HOD-Net. Writes one .pt file per image."
+        "Generate the scene graphs of annotated images (given with --image, or a whole --split). "
+        "PredCls and SGCls take the ground-truth boxes (and, for PredCls, classes) from the "
+        "annotation cache; SGDet detects the objects with HOD-Net. Writes one .pt file per "
+        "image."
     )
 )
 def predict(
@@ -89,7 +90,15 @@ def predict(
         Path,
         typer.Option(exists=True, dir_okay=False, help="eosgg annotation cache (.h5)."),
     ],
-    image: Annotated[list[str], typer.Option(help="Image file name, e.g. 0701.png (repeatable).")],
+    image: Annotated[
+        list[str] | None, typer.Option(help="Image file name, e.g. 0701.png (repeatable).")
+    ] = None,
+    split: Annotated[
+        Split | None, typer.Option(help="Predict every image of this split (after --image).")
+    ] = None,
+    skip_existing: Annotated[
+        bool, typer.Option(help="Skip images whose scene graph file already exists.")
+    ] = False,
     output: Annotated[Path, typer.Option(help="Folder for one scene graph file per image.")] = Path(
         "outputs/scene_graphs"
     ),
@@ -133,6 +142,8 @@ def predict(
         dataset_root: STAR root.
         annotations: Annotation cache.
         image: Image file names.
+        split: Split whose images are all predicted.
+        skip_existing: Skip images with an existing output file (to resume a long run).
         output: Output folder.
         device: Torch device.
         gt_filter: Prune SGCls and horizontal-box SGDet pairs with ground-truth classes.
@@ -141,14 +152,22 @@ def predict(
         tf32: Allow TF32 in cuDNN convolutions and CUDA matmuls.
 
     Raises:
-        typer.Exit: If an image is not in the annotation cache.
+        typer.Exit: If no image is given or an image is not in the annotation cache.
     """
     _, images = read_cache(annotations)
     by_name = {Path(im.file_name).name: im for im in images if im.file_name}
-    missing = [name for name in image if name not in by_name]
+    names = list(image or [])
+    missing = [name for name in names if name not in by_name]
     if missing:
         typer.echo(f"not in the annotation cache: {', '.join(missing)}", err=True)
         raise typer.Exit(code=1)
+    if split is not None:
+        names += [n for n, im in sorted(by_name.items()) if im.split == split and n not in names]
+    if not names:
+        typer.echo("give at least one --image or a --split with images", err=True)
+        raise typer.Exit(code=1)
+    if skip_existing:
+        names = [n for n in names if not (output / f"{Path(n).stem}.pt").exists()]
     model, classes, predicate_names = load_sgg(checkpoint)
     model = model.to(device)
     output.mkdir(parents=True, exist_ok=True)
@@ -156,7 +175,7 @@ def predict(
     previous = (torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32)
     torch.backends.cudnn.allow_tf32 = torch.backends.cuda.matmul.allow_tf32 = tf32
     try:
-        for name in image:
+        for name in names:
             record = by_name[name]
             graph, objects = _predict_one(model, dataset_root, record, gt_filter, min_side)
             target = output / f"{Path(name).stem}.pt"
