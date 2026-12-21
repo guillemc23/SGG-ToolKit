@@ -174,9 +174,22 @@ used the toolkit's rounded `.h5` file:
 | --- | --- | --- | --- |
 | OBB RPCM PredCls, eosgg | 64.00 / 65.64 | 41.17 / 42.18 | 50.11 / 51.36 |
 | OBB RPCM PredCls, paper | 64.23 / 65.86 | 41.24 / 42.30 | 50.23 / 51.51 |
+| OBB RPCM SGCls, eosgg | 51.19 / 52.60 | 29.97 / 30.78 | 37.81 / 38.84 |
+| OBB RPCM SGCls, paper | 51.29 / 52.72 | 30.04 / 30.85 | 37.89 / 38.92 |
+| HBB RPCM PredCls, eosgg | 64.17 / 65.61 | 38.66 / 39.61 | 48.25 / 49.40 |
+| HBB RPCM PredCls, paper | 64.27 / 65.67 | 38.73 / 39.70 | 48.33 / 49.48 |
 
-Predicting the test split takes about 33 minutes for PredCls on a 24 GB laptop GPU (most of it
-reading the largest images); scoring it takes about 10 seconds.
+The OBB HOD-Net (Swin-L) reaches 51.80 mAP (VOC 2007, IoU 0.5) on whole test images, against
+the paper's 55.9. The ground truth is the same 43,828 objects as the official test
+annotations; the gap is in the inference. Like the legacy toolkit, HOD-Net starts its pyramid
+at half resolution on large images and looks at full resolution only around ships. On 33 test
+images, adding full-resolution windows raises the mAP from 56.4 to 59.0 (airplanes and
+boarding bridges gain most, cars do not), so resolution explains part of the gap but not all
+of it.
+
+Predicting the test split takes about 25–33 minutes for PredCls or SGCls on a 24 GB laptop
+GPU (most of it reading the largest images) and about 2 hours 15 minutes for HOD-Net
+detection; scoring takes seconds.
 
 ## Development
 
