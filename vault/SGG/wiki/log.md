@@ -3,7 +3,7 @@ type: meta
 title: Wiki Log
 status: evergreen
 created: 2026-12-19
-updated: 2026-12-20T19:03+01:00
+updated: 2026-12-21T02:23+01:00
 tags:
   - meta
   - log
@@ -14,6 +14,22 @@ tags:
 Newest completed operations appear first.
 
 Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[hot|Recent context]]
+
+## [2026-12-21 02:23 +0100] engineering | Phase 5 implemented: STAR evaluation metrics
+
+- Operation: `eng-phase-5-done`, on branch `feat/phase-5-evaluation` (started 01:41 from
+  `gui-dev` at `c068d78`, after PRs #5, #6 and #7 were merged).
+- Added [[eosgg.evaluation]] (scene graph MR@K / mMR@K / HMR@K and detection mAP), `eosgg sgg
+  evaluate`, `eosgg detector evaluate`, `sgg predict --split`, `--skip-existing` on both
+  `predict` commands, and `eosgg.data.star.ground_truth_boxes`. New: [[Phase 5 Evaluation]],
+  [[ADR-0012 Evaluation scope and legacy metric definitions]]; updated [[eosgg.cli]],
+  [[eosgg.data.star]], [[Package Architecture]], [[Legacy Environment and MMCV Parity]] and
+  [[Module Notes]].
+- Parity: the metrics match the legacy `evaluate_relation_of_one_image` (exact) and
+  `eval_rbbox_map` / `eval_map` (1e-6) on synthetic fixtures. OBB RPCM PredCls on the test
+  split: MR / mMR / HMR @1500 = 64.00 / 41.17 / 50.11 (paper 64.23 / 41.24 / 50.23).
+- Finding: MMCV 1.6's `box_iou_rotated` fails on exactly same-shape boxes with collinear
+  edges (0.31 for 0.90).
 
 ## [2026-12-20 19:03 +0100] engineering | Phase 4c PR #7 opened; CI tolerance fix
 

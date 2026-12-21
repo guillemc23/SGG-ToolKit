@@ -3,7 +3,7 @@ address: c-000006
 type: concept
 title: "STAR Benchmark Results"
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-21T02:23+01:00
 status: developing
 tags:
   - concept
@@ -67,3 +67,9 @@ and SGDet gains explicitly, and they match.
   (16.20 vs 19.24).
 - The six SGG baselines are IMP (CVPR'17), Motif (CVPR'18), GPS-Net (CVPR'20),
   SHA (CVPR'22), HETSGG (AAAI'23) and PE-Net (CVPR'23).
+
+## Reproduced in eosgg
+
+[[Phase 5 Evaluation]] scores the published weights with [[eosgg.evaluation]] on the test
+split. OBB RPCM PredCls gives MR / mMR / HMR @1500 = 64.00 / 41.17 / 50.11 against the
+paper's 64.23 / 41.24 / 50.23; the other runs are listed there.

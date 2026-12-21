@@ -3,7 +3,7 @@ type: meta
 title: Hot Cache
 status: developing
 created: 2026-12-19
-updated: 2026-12-20T18:59+01:00
+updated: 2026-12-21T02:23+01:00
 tags:
   - meta
   - hot-cache
@@ -15,11 +15,12 @@ Navigation: [[index|Wiki index]] · [[overview|Vault overview]] · [[log|Operati
 
 ## Last Updated
 
-2026-12-20 18:59 +0100: [[Phase 4c HBB]] is implemented on `feat/phase-4c-hbb` (stacked on PRs #5 and #6). All
-published STAR checkpoints now run in plain PyTorch: the HBB HOD-Net (`HBB_swin_L_OBD.pth`) and
-`LHBB_RPCM_{PredCls,SGCls,SGDet}.pth`, matching the legacy toolkit on test images 0701 and 0717
-([[ADR-0011 Horizontal-box port and legacy quirks]]). Tile windows now follow the legacy
-column-major order. 361 tests pass, plus 13 local-only ones.
+2026-12-21 02:23 +0100: [[Phase 5 Evaluation]] is implemented on `feat/phase-5-evaluation` (PRs #5-#7
+merged). [[eosgg.evaluation]] ports the STAR metrics: MR@K, mMR@K, HMR@K (exact against the
+legacy `sgg_eval.py`) and VOC 2007 detection mAP (exact against mmrotate / mmdet). OBB RPCM
+PredCls on the test split: HMR@1500 50.11 vs the paper's 50.23. Training moved to Phase 6
+([[ADR-0012 Evaluation scope and legacy metric definitions]]). 393 tests pass, plus 13
+local-only ones.
 
 ## Key Recent Facts
 
@@ -34,6 +35,11 @@ column-major order. 361 tests pass, plus 13 local-only ones.
 
 ## Recent Changes
 
+- 2026-12-21 02:23 +0100: Phase 5 done for evaluation. `eosgg sgg evaluate`, `eosgg detector
+  evaluate`, `predict --split` and `--skip-existing`. MMCV 1.6's rotated IoU is also wrong for
+  exactly same-shape boxes with collinear edges (not met by real detections). OBB SGCls, HBB
+  PredCls and the HOD-Net mAP test runs were queued at 02:22. Next: training engine (Phase 6),
+  SGDet memory chunking.
 - 2026-12-20 18:59 +0100: Phase 4c done for HBB. The HBB scripts keep PPG in SGDet (with
   ground-truth-matched labels, a leak reproduced by default in the CLI) and use 4 GCN steps in
   SGCls; HBB SGDet on 0717 takes about 20 s. The tile order bug (row vs column) only showed on
